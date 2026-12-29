@@ -758,6 +758,33 @@ void main() {
     expect((testi.first as Map)['y'], isNot(closeTo(yPrima, 0.001)));
   });
 
+  testWidgets('sul telefono i comandi stanno nel pulsante menu', (tester) async {
+    tester.view.physicalSize = const Size(390, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const AppCalcolatrice());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RILIEVO'));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Comandi'), findsOneWidget);
+    expect(find.byTooltip('Disegna'), findsNothing);
+    expect(find.text('Disegna'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Comandi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Punto'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Punto'), findsOneWidget);
+    expect(
+      find.text('Tocca per mettere un punto. Tocca un punto per cambiarlo.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('due tocchi sul muro creano un\'apertura con la sigla', (
     tester,
   ) async {

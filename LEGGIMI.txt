@@ -102,8 +102,11 @@ COME SI USA
   Tocca il nome in alto per passare da una lavagna all'altra.
   Il tasto + crea una lavagna nuova. La matita cambia il nome.
   Nell'elenco, Elimina questa toglie la lavagna aperta.
-  I comandi sono icone colorate. Tieni premuto il dito sull'icona
-  per leggere il nome. Sul computer basta passare il mouse.
+  Sul telefono i comandi stanno nel pulsante con le tre righe.
+  Toccalo, poi scegli il comando. Accanto compare il comando attivo.
+  Sullo schermo largo i comandi sono icone colorate.
+  Tieni premuto il dito sull'icona per leggere il nome.
+  Sul computer basta passare il mouse.
   Disegna: trascina il dito. La linea viene dritta, dall'inizio alla fine.
   Muro esterno: trascina un muro largo, per i muri esterni.
   Muro interno: trascina un muro più stretto, per i muri interni.

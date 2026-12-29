@@ -1637,7 +1637,296 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     );
   }
 
+  /// Sul telefono i comandi stanno in un solo pulsante, così resta spazio al disegno.
+  bool get _comandiStretti => MediaQuery.sizeOf(context).width < 600;
+
+  String get _nomeModo {
+    switch (_modo) {
+      case ModoLavagna.disegna:
+        return 'Disegna';
+      case ModoLavagna.muroEsterno:
+        return 'Muro esterno';
+      case ModoLavagna.muroInterno:
+        return 'Muro interno';
+      case ModoLavagna.punto:
+        return 'Punto';
+      case ModoLavagna.testo:
+        return 'Testo';
+      case ModoLavagna.apertura:
+        return 'Apertura';
+      case ModoLavagna.misura:
+        return 'Misura';
+      case ModoLavagna.seziona:
+        return 'Seziona';
+      case ModoLavagna.cancella:
+        return 'Cancella';
+      case ModoLavagna.sposta:
+        return 'Sposta';
+      case ModoLavagna.verifica:
+        return 'Verifica';
+    }
+  }
+
+  Future<void> _apriComandi() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, aggiorna) {
+            void ricarica() {
+              aggiorna(() {});
+              setState(() {});
+            }
+
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'Comandi',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 18,
+                          color: Color(0xFF0066CC),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _voceComando(
+                        nome: 'Disegna',
+                        icona: Icons.edit,
+                        colore: const Color(0xFFE65100),
+                        attivo: _modo == ModoLavagna.disegna,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _cambiaModo(ModoLavagna.disegna);
+                        },
+                      ),
+                      _voceComando(
+                        nome: 'Muro esterno',
+                        icona: Icons.crop_square,
+                        colore: const Color(0xFF4E342E),
+                        attivo: _modo == ModoLavagna.muroEsterno,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _cambiaModo(ModoLavagna.muroEsterno);
+                        },
+                      ),
+                      _voceComando(
+                        nome: 'Muro interno',
+                        icona: Icons.horizontal_rule,
+                        colore: const Color(0xFF546E7A),
+                        attivo: _modo == ModoLavagna.muroInterno,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _cambiaModo(ModoLavagna.muroInterno);
+                        },
+                      ),
+                      _voceComando(
+                        nome: 'Punto',
+                        icona: Icons.place,
+                        colore: const Color(0xFF1565C0),
+                        attivo: _modo == ModoLavagna.punto,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _cambiaModo(ModoLavagna.punto);
+                        },
+                      ),
+                      _voceComando(
+                        nome: 'Testo',
+                        icona: Icons.text_fields,
+                        colore: const Color(0xFF4527A0),
+                        attivo: _modo == ModoLavagna.testo,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _cambiaModo(ModoLavagna.testo);
+                        },
+                      ),
+                      _voceComando(
+                        nome: 'Apertura',
+                        icona: Icons.door_front_door,
+                        colore: const Color(0xFFAD1457),
+                        attivo: _modo == ModoLavagna.apertura,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _cambiaModo(ModoLavagna.apertura);
+                        },
+                      ),
+                      _voceComando(
+                        nome: 'Misura',
+                        icona: Icons.straighten,
+                        colore: const Color(0xFF00838F),
+                        attivo: _modo == ModoLavagna.misura,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _cambiaModo(ModoLavagna.misura);
+                        },
+                      ),
+                      _voceComando(
+                        nome: 'Seziona',
+                        icona: Icons.content_cut,
+                        colore: const Color(0xFF6A1B9A),
+                        attivo: _modo == ModoLavagna.seziona,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _cambiaModo(ModoLavagna.seziona);
+                        },
+                      ),
+                      _voceComando(
+                        nome: 'Cancella',
+                        icona: Icons.delete,
+                        colore: const Color(0xFFC62828),
+                        attivo: _modo == ModoLavagna.cancella,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _cambiaModo(ModoLavagna.cancella);
+                        },
+                      ),
+                      _voceComando(
+                        nome: 'Sposta',
+                        icona: Icons.open_with,
+                        colore: const Color(0xFF283593),
+                        attivo: _modo == ModoLavagna.sposta,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _cambiaModo(ModoLavagna.sposta);
+                        },
+                      ),
+                      _voceComando(
+                        nome: 'Verifica',
+                        icona: Icons.fact_check,
+                        colore: const Color(0xFF2E7D32),
+                        attivo: _modo == ModoLavagna.verifica,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _cambiaModo(ModoLavagna.verifica);
+                        },
+                      ),
+                      const Divider(),
+                      _voceComando(
+                        nome: _ortho ? 'ORTHO acceso' : 'ORTHO spento',
+                        icona: Icons.border_horizontal,
+                        colore: const Color(0xFFEF6C00),
+                        attivo: _ortho,
+                        onTap: () {
+                          _ortho = !_ortho;
+                          ricarica();
+                        },
+                      ),
+                      _voceComando(
+                        nome: _osnap ? 'OSNAP acceso' : 'OSNAP spento',
+                        icona: Icons.filter_center_focus,
+                        colore: const Color(0xFF00695C),
+                        attivo: _osnap,
+                        onTap: () {
+                          _osnap = !_osnap;
+                          ricarica();
+                        },
+                      ),
+                      _voceComando(
+                        nome: 'Annulla',
+                        icona: Icons.undo,
+                        colore: const Color(0xFF5D4037),
+                        onTap: () {
+                          Navigator.pop(context);
+                          _annullaUltimo();
+                        },
+                      ),
+                      _voceComando(
+                        nome: 'Rimpicciolisci',
+                        icona: Icons.remove,
+                        colore: const Color(0xFF455A64),
+                        onTap: () => _cambiaZoom(0.8),
+                      ),
+                      _voceComando(
+                        nome: 'Ingrandisci',
+                        icona: Icons.add,
+                        colore: const Color(0xFF455A64),
+                        onTap: () => _cambiaZoom(1.25),
+                      ),
+                      _voceComando(
+                        nome: 'Vista',
+                        icona: Icons.fit_screen,
+                        colore: const Color(0xFF0277BD),
+                        onTap: () {
+                          Navigator.pop(context);
+                          _ripristinaVista();
+                        },
+                      ),
+                      _voceComando(
+                        nome: 'PDF',
+                        icona: Icons.picture_as_pdf,
+                        colore: const Color(0xFFB71C1C),
+                        onTap: () {
+                          Navigator.pop(context);
+                          _salvaPdf();
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _voceComando({
+    required String nome,
+    required IconData icona,
+    required Color colore,
+    required VoidCallback onTap,
+    bool attivo = false,
+  }) {
+    return ListTile(
+      leading: CircleAvatar(
+        backgroundColor: attivo ? colore : colore.withValues(alpha: 0.16),
+        foregroundColor: attivo ? Colors.white : colore,
+        child: Icon(icona),
+      ),
+      title: Text(nome),
+      trailing: attivo ? const Icon(Icons.check, color: Color(0xFF0066CC)) : null,
+      onTap: onTap,
+    );
+  }
+
   Widget _barraStrumenti() {
+    if (_comandiStretti) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: 'Comandi',
+              onPressed: _apriComandi,
+              style: IconButton.styleFrom(
+                backgroundColor: const Color(0xFF0066CC),
+                foregroundColor: Colors.white,
+                minimumSize: const Size(44, 44),
+              ),
+              icon: const Icon(Icons.menu),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                _nomeModo,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF003366),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
       child: Column(
