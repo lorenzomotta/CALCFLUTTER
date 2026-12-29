@@ -1,8 +1,29 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'dati_lavagna.dart';
+import 'raccordi_muri.dart';
 
-/// Disegna linee e punti numerati sulla lavagna.
+/// Prepara il testo libero. La grandezza resta quella della lavagna:
+/// dopo lo zoom il testo diventa più grande o più piccolo.
+TextPainter preparaTestoLavagna(
+  String testo, {
+  Color colore = Colors.black,
+}) {
+  return TextPainter(
+    text: TextSpan(
+      text: testo,
+      style: TextStyle(
+        color: colore,
+        fontSize: corpoTestoLavagna,
+        fontWeight: FontWeight.w600,
+        height: 1.15,
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+}
+
+/// Disegna linee, muri, punti numerati e testi liberi sulla lavagna.
 class PittoreLavagna extends CustomPainter {
   PittoreLavagna({
     required this.tratti,
@@ -10,18 +31,26 @@ class PittoreLavagna extends CustomPainter {
     required this.trattoInCorso,
     required this.scala,
     required this.spostamento,
+    this.testi = const [],
+    this.aperture = const [],
+    this.tipoInCorso = TipoTratto.linea,
     this.puntoSelezionato,
+    this.testoSelezionato,
     this.lineaEvidenziata,
     this.agganci = const [],
     this.puntiCollegati = const {},
   });
 
-  final List<List<PuntoLavagna>> tratti;
+  final List<TrattoLavagna> tratti;
   final List<PuntoNumerato> punti;
+  final List<TestoLavagna> testi;
+  final List<AperturaLavagna> aperture;
   final List<PuntoLavagna> trattoInCorso;
+  final TipoTratto tipoInCorso;
   final double scala;
   final Offset spostamento;
   final int? puntoSelezionato;
+  final TestoLavagna? testoSelezionato;
   final int? lineaEvidenziata;
   final List<PuntoLavagna> agganci;
   final Set<int> puntiCollegati;
@@ -48,15 +77,48 @@ class PittoreLavagna extends CustomPainter {
       ..style = PaintingStyle.stroke;
 
     for (var i = 0; i < tratti.length; i++) {
+      if (tratti[i].tipo != TipoTratto.linea) continue;
       _disegnaTratto(
         canvas,
         size,
         tratti[i],
-        i == lineaEvidenziata ? pennaEvidenziata : penna,
+        evidenziato: i == lineaEvidenziata,
+        penna: penna,
+        pennaEvidenziata: pennaEvidenziata,
       );
     }
-    if (trattoInCorso.isNotEmpty) {
-      _disegnaTratto(canvas, size, trattoInCorso, penna);
+    if (trattoInCorso.isNotEmpty && tipoInCorso == TipoTratto.linea) {
+      _disegnaTratto(
+        canvas,
+        size,
+        TrattoLavagna(punti: trattoInCorso, tipo: tipoInCorso),
+        evidenziato: false,
+        penna: penna,
+        pennaEvidenziata: pennaEvidenziata,
+      );
+    }
+
+    final contorno = contornoMuri(
+      tratti: tratti,
+      area: size,
+      evidenziato: lineaEvidenziata,
+      inCorso: trattoInCorso,
+      tipoInCorso: tipoInCorso,
+    );
+    for (final pezzo in contorno) {
+      canvas.drawLine(
+        pezzo.a,
+        pezzo.b,
+        Paint()
+          ..color = pezzo.evidenziato ? const Color(0xFFE65100) : Colors.black
+          ..strokeWidth = 1.6 / scala
+          ..strokeCap = StrokeCap.butt
+          ..style = PaintingStyle.stroke,
+      );
+    }
+
+    for (var i = 0; i < aperture.length; i++) {
+      _disegnaApertura(canvas, size, aperture[i], siglaApertura(aperture, i));
     }
 
     for (final punto in punti) {
@@ -96,6 +158,19 @@ class PittoreLavagna extends CustomPainter {
       );
     }
 
+    for (final testo in testi) {
+      final pittore = preparaTestoLavagna(
+        testo.testo,
+        colore: identical(testo, testoSelezionato)
+            ? const Color(0xFFE65100)
+            : Colors.black,
+      );
+      pittore.paint(
+        canvas,
+        Offset(testo.x * size.width, testo.y * size.height),
+      );
+    }
+
     final segno = Paint()
       ..color = const Color(0xFFE65100)
       ..style = PaintingStyle.stroke
@@ -115,16 +190,74 @@ class PittoreLavagna extends CustomPainter {
   void _disegnaTratto(
     Canvas canvas,
     Size size,
-    List<PuntoLavagna> tratto,
-    Paint penna,
-  ) {
-    if (tratto.length < 2) return;
+    TrattoLavagna tratto, {
+    required bool evidenziato,
+    required Paint penna,
+    required Paint pennaEvidenziata,
+  }) {
+    if (tratto.punti.length < 2) return;
+
     final percorso = Path()
-      ..moveTo(tratto.first.x * size.width, tratto.first.y * size.height);
-    for (final punto in tratto.skip(1)) {
+      ..moveTo(
+        tratto.punti.first.x * size.width,
+        tratto.punti.first.y * size.height,
+      );
+    for (final punto in tratto.punti.skip(1)) {
       percorso.lineTo(punto.x * size.width, punto.y * size.height);
     }
-    canvas.drawPath(percorso, penna);
+    canvas.drawPath(percorso, evidenziato ? pennaEvidenziata : penna);
+  }
+
+  /// Rettangolo dentro lo spessore del muro, con la sigla al centro.
+  void _disegnaApertura(
+    Canvas canvas,
+    Size size,
+    AperturaLavagna apertura,
+    String sigla,
+  ) {
+    final inizio = Offset(apertura.x1 * size.width, apertura.y1 * size.height);
+    final fine = Offset(apertura.x2 * size.width, apertura.y2 * size.height);
+    final direzione = fine - inizio;
+    final lunghezza = direzione.distance;
+    if (lunghezza == 0) return;
+
+    final normale =
+        Offset(-direzione.dy, direzione.dx) / lunghezza * (apertura.spessore / 2);
+    final rettangolo = Path()
+      ..moveTo(inizio.dx + normale.dx, inizio.dy + normale.dy)
+      ..lineTo(fine.dx + normale.dx, fine.dy + normale.dy)
+      ..lineTo(fine.dx - normale.dx, fine.dy - normale.dy)
+      ..lineTo(inizio.dx - normale.dx, inizio.dy - normale.dy)
+      ..close();
+
+    canvas.drawPath(rettangolo, Paint()..color = Colors.white);
+    canvas.drawPath(
+      rettangolo,
+      Paint()
+        ..color = Colors.black
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4 / scala,
+    );
+
+    final centro = Offset(
+      (inizio.dx + fine.dx) / 2,
+      (inizio.dy + fine.dy) / 2,
+    );
+    final testo = TextPainter(
+      text: TextSpan(
+        text: sigla,
+        style: const TextStyle(
+          color: Colors.black,
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    testo.paint(
+      canvas,
+      Offset(centro.dx - testo.width / 2, centro.dy - testo.height / 2),
+    );
   }
 
   @override

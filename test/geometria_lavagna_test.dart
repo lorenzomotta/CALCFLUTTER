@@ -13,7 +13,7 @@ void main() {
       PuntoLavagna(x: 0.9, y: 0.5),
     ];
     final colpo = lineaPiuVicina(
-      tratti: [tratto],
+      tratti: [TrattoLavagna(punti: tratto)],
       tocco: const Offset(100, 100),
       area: area,
       soglia: 10,
@@ -41,7 +41,7 @@ void main() {
       PuntoLavagna(x: 0.9, y: 0.5),
     ];
     final colpo = lineaPiuVicina(
-      tratti: [tratto],
+      tratti: [TrattoLavagna(punti: tratto)],
       tocco: const Offset(24, 100),
       area: area,
       soglia: 10,
@@ -64,7 +64,7 @@ void main() {
     ];
     final aggancio = trovaAggancio(
       tocco: const Offset(28, 108),
-      tratti: [tratto],
+      tratti: [TrattoLavagna(punti: tratto)],
       punti: const [],
       area: area,
       sogliaVertice: 28,
@@ -84,7 +84,7 @@ void main() {
     ];
     final aggancio = trovaAggancio(
       tocco: const Offset(100, 112),
-      tratti: [tratto],
+      tratti: [TrattoLavagna(punti: tratto)],
       punti: const [],
       area: area,
       sogliaVertice: 28,
@@ -95,5 +95,24 @@ void main() {
     expect(aggancio!.tipo, TipoAggancio.linea);
     expect(aggancio.punto.dx, closeTo(100, 0.001));
     expect(aggancio.punto.dy, closeTo(100, 0.001));
+  });
+
+  test('con ORTHO la linea diventa orizzontale o verticale', () {
+    final inizio = PuntoLavagna(x: 0.2, y: 0.3);
+    final piuLarga = puntoOrtho(
+      inizio: inizio,
+      fine: PuntoLavagna(x: 0.8, y: 0.4),
+      area: area,
+    );
+    expect(piuLarga.x, closeTo(0.8, 0.001));
+    expect(piuLarga.y, closeTo(0.3, 0.001));
+
+    final piuAlta = puntoOrtho(
+      inizio: inizio,
+      fine: PuntoLavagna(x: 0.25, y: 0.9),
+      area: area,
+    );
+    expect(piuAlta.x, closeTo(0.2, 0.001));
+    expect(piuAlta.y, closeTo(0.9, 0.001));
   });
 }

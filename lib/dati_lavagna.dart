@@ -39,6 +39,166 @@ class PuntoNumerato {
   }
 }
 
+/// Tipo di tratto disegnato sulla lavagna.
+enum TipoTratto { linea, muroEsterno, muroInterno }
+
+TipoTratto tipoTrattoDaTesto(String? testo) {
+  switch (testo) {
+    case 'muroEsterno':
+      return TipoTratto.muroEsterno;
+    case 'muroInterno':
+      return TipoTratto.muroInterno;
+    default:
+      return TipoTratto.linea;
+  }
+}
+
+String testoTipoTratto(TipoTratto tipo) {
+  switch (tipo) {
+    case TipoTratto.linea:
+      return 'linea';
+    case TipoTratto.muroEsterno:
+      return 'muroEsterno';
+    case TipoTratto.muroInterno:
+      return 'muroInterno';
+  }
+}
+
+/// Spessore del muro sulla lavagna, alla vista normale.
+/// Con lo zoom questo spessore cresce o diminuisce insieme al disegno.
+double spessoreTratto(TipoTratto tipo) {
+  switch (tipo) {
+    case TipoTratto.linea:
+      return 3;
+    case TipoTratto.muroInterno:
+      return 10;
+    case TipoTratto.muroEsterno:
+      return 18;
+  }
+}
+
+/// Una linea oppure un muro, fatto di punti.
+class TrattoLavagna {
+  TrattoLavagna({
+    required this.punti,
+    this.tipo = TipoTratto.linea,
+  });
+
+  List<PuntoLavagna> punti;
+  TipoTratto tipo;
+
+  Map<String, dynamic> toJson() => {
+    'tipo': testoTipoTratto(tipo),
+    'punti': punti.map((punto) => punto.toJson()).toList(),
+  };
+
+  factory TrattoLavagna.fromJson(dynamic json) {
+    // Le lavagne di prima salvavano solo l'elenco dei punti.
+    if (json is List) {
+      return TrattoLavagna(
+        punti: json
+            .map((punto) => PuntoLavagna.fromJson(punto as Map<String, dynamic>))
+            .toList(),
+      );
+    }
+
+    final mappa = json as Map<String, dynamic>;
+    final puntiJson = mappa['punti'] as List<dynamic>? ?? [];
+    return TrattoLavagna(
+      tipo: tipoTrattoDaTesto(mappa['tipo'] as String?),
+      punti: puntiJson
+          .map((punto) => PuntoLavagna.fromJson(punto as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+}
+
+/// Grandezza del testo libero alla vista normale.
+/// Con lo zoom il testo cresce o diminuisce insieme al disegno.
+const double corpoTestoLavagna = 16;
+
+/// Un testo libero scritto sulla lavagna.
+/// x e y sono l'angolo in alto a sinistra, da 0 a 1.
+class TestoLavagna {
+  TestoLavagna({required this.testo, required this.x, required this.y});
+
+  String testo;
+  double x;
+  double y;
+
+  Map<String, dynamic> toJson() => {'testo': testo, 'x': x, 'y': y};
+
+  factory TestoLavagna.fromJson(Map<String, dynamic> json) {
+    return TestoLavagna(
+      testo: json['testo'] as String? ?? '',
+      x: (json['x'] as num?)?.toDouble() ?? 0,
+      y: (json['y'] as num?)?.toDouble() ?? 0,
+    );
+  }
+}
+
+/// Un'apertura dentro lo spessore di un muro.
+/// I due punti stanno sul centro del muro, da 0 a 1.
+class AperturaLavagna {
+  AperturaLavagna({
+    required this.x1,
+    required this.y1,
+    required this.x2,
+    required this.y2,
+    required this.spessore,
+    required this.tipo,
+    required this.larghezza,
+    required this.altezza,
+    required this.davanzale,
+  });
+
+  double x1;
+  double y1;
+  double x2;
+  double y2;
+  double spessore;
+  String tipo;
+  String larghezza;
+  String altezza;
+  String davanzale;
+
+  Map<String, dynamic> toJson() => {
+    'x1': x1,
+    'y1': y1,
+    'x2': x2,
+    'y2': y2,
+    'spessore': spessore,
+    'tipo': tipo,
+    'larghezza': larghezza,
+    'altezza': altezza,
+    'davanzale': davanzale,
+  };
+
+  factory AperturaLavagna.fromJson(Map<String, dynamic> json) {
+    return AperturaLavagna(
+      x1: (json['x1'] as num?)?.toDouble() ?? 0,
+      y1: (json['y1'] as num?)?.toDouble() ?? 0,
+      x2: (json['x2'] as num?)?.toDouble() ?? 0,
+      y2: (json['y2'] as num?)?.toDouble() ?? 0,
+      spessore: (json['spessore'] as num?)?.toDouble() ?? 10,
+      tipo: json['tipo'] as String? ?? 'F',
+      larghezza: json['larghezza'] as String? ?? '',
+      altezza: json['altezza'] as String? ?? '',
+      davanzale: json['davanzale'] as String? ?? '',
+    );
+  }
+}
+
+/// Sigla piccola: F1, F2, PF1, P1, e così via.
+String siglaApertura(List<AperturaLavagna> aperture, int indice) {
+  final tipo = aperture[indice].tipo;
+  var numero = 0;
+  for (var i = 0; i <= indice; i++) {
+    if (aperture[i].tipo == tipo) numero++;
+  }
+  return '$tipo$numero';
+}
+
 /// Una riga della tabella: da un punto a un altro, con distanza scritta a mano.
 class MisuraLavagna {
   MisuraLavagna({
@@ -69,44 +229,55 @@ class MisuraLavagna {
 /// Tutto quello che si salva della lavagna.
 class DatiLavagna {
   DatiLavagna({
-    List<List<PuntoLavagna>>? tratti,
+    List<TrattoLavagna>? tratti,
     List<PuntoNumerato>? punti,
     List<MisuraLavagna>? misure,
+    List<TestoLavagna>? testi,
+    List<AperturaLavagna>? aperture,
   }) : tratti = tratti ?? [],
        punti = punti ?? [],
-       misure = misure ?? [];
+       misure = misure ?? [],
+       testi = testi ?? [],
+       aperture = aperture ?? [];
 
-  final List<List<PuntoLavagna>> tratti;
+  final List<TrattoLavagna> tratti;
   final List<PuntoNumerato> punti;
   final List<MisuraLavagna> misure;
+  final List<TestoLavagna> testi;
+  final List<AperturaLavagna> aperture;
 
   Map<String, dynamic> toJson() => {
-    'tratti': tratti
-        .map((tratto) => tratto.map((punto) => punto.toJson()).toList())
-        .toList(),
+    'tratti': tratti.map((tratto) => tratto.toJson()).toList(),
     'punti': punti.map((punto) => punto.toJson()).toList(),
     'misure': misure.map((misura) => misura.toJson()).toList(),
+    'testi': testi.map((testo) => testo.toJson()).toList(),
+    'aperture': aperture.map((apertura) => apertura.toJson()).toList(),
   };
 
   factory DatiLavagna.fromJson(Map<String, dynamic> json) {
     final trattiJson = json['tratti'] as List<dynamic>? ?? [];
     final puntiJson = json['punti'] as List<dynamic>? ?? [];
     final misureJson = json['misure'] as List<dynamic>? ?? [];
+    final testiJson = json['testi'] as List<dynamic>? ?? [];
+    final apertureJson = json['aperture'] as List<dynamic>? ?? [];
 
     return DatiLavagna(
-      tratti: trattiJson.map((tratto) {
-        return (tratto as List<dynamic>)
-            .map(
-              (punto) => PuntoLavagna.fromJson(punto as Map<String, dynamic>),
-            )
-            .toList();
-      }).toList(),
+      tratti: trattiJson.map(TrattoLavagna.fromJson).toList(),
       punti: puntiJson
           .map((punto) => PuntoNumerato.fromJson(punto as Map<String, dynamic>))
           .toList(),
       misure: misureJson
           .map(
             (misura) => MisuraLavagna.fromJson(misura as Map<String, dynamic>),
+          )
+          .toList(),
+      testi: testiJson
+          .map((testo) => TestoLavagna.fromJson(testo as Map<String, dynamic>))
+          .toList(),
+      aperture: apertureJson
+          .map(
+            (apertura) =>
+                AperturaLavagna.fromJson(apertura as Map<String, dynamic>),
           )
           .toList(),
     );

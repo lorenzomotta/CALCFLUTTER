@@ -10,14 +10,20 @@ void main() {
   test('il PDF della lavagna è un foglio A4 con disegno e misure', () async {
     final dati = DatiLavagna(
       tratti: [
-        [
-          PuntoLavagna(x: 0.15, y: 0.20),
-          PuntoLavagna(x: 0.80, y: 0.25),
-        ],
-        [
-          PuntoLavagna(x: 0.20, y: 0.70),
-          PuntoLavagna(x: 0.75, y: 0.65),
-        ],
+        TrattoLavagna(
+          tipo: TipoTratto.muroEsterno,
+          punti: [
+            PuntoLavagna(x: 0.15, y: 0.20),
+            PuntoLavagna(x: 0.80, y: 0.25),
+          ],
+        ),
+        TrattoLavagna(
+          tipo: TipoTratto.muroInterno,
+          punti: [
+            PuntoLavagna(x: 0.20, y: 0.70),
+            PuntoLavagna(x: 0.75, y: 0.65),
+          ],
+        ),
       ],
       punti: [
         PuntoNumerato(numero: 1, x: 0.15, y: 0.20),
@@ -27,6 +33,22 @@ void main() {
       misure: [
         MisuraLavagna(punto: '1', altroPunto: '2', distanza: '4,20'),
         MisuraLavagna(punto: '2', altroPunto: '3', distanza: '3,10'),
+      ],
+      testi: [
+        TestoLavagna(testo: 'Cucina', x: 0.30, y: 0.40),
+      ],
+      aperture: [
+        AperturaLavagna(
+          x1: 0.35,
+          y1: 0.22,
+          x2: 0.50,
+          y2: 0.23,
+          spessore: 18,
+          tipo: 'F',
+          larghezza: '1,20',
+          altezza: '1,50',
+          davanzale: '0,90',
+        ),
       ],
     );
 

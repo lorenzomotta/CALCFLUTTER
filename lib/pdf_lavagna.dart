@@ -5,6 +5,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import 'dati_lavagna.dart';
+import 'raccordi_muri.dart';
 
 /// Nome del file PDF, senza caratteri che il telefono non accetta.
 String nomeFilePdf(String nome) {
@@ -119,7 +120,91 @@ Future<Uint8List> creaPdfLavagna({
     inizio += fetta.length;
   }
 
+  if (dati.aperture.isNotEmpty) {
+    final aperture = dati.aperture;
+    var da = 0;
+    while (da < aperture.length) {
+      final quante = _quanteRighe(altezzaPagina - 8, 16);
+      final fino = math.min(da + quante, aperture.length);
+      final fetta = <int>[for (var i = da; i < fino; i++) i];
+      documento.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(margine),
+          build: (context) {
+            return _tabellaAperture(
+              aperture: aperture,
+              indici: fetta,
+              regolare: regolare,
+              medio: medio,
+            );
+          },
+        ),
+      );
+      da = fino;
+    }
+  }
+
   return documento.save();
+}
+
+pw.Widget _tabellaAperture({
+  required List<AperturaLavagna> aperture,
+  required List<int> indici,
+  required pw.Font regolare,
+  required pw.Font medio,
+}) {
+  pw.Widget cella(String testo, pw.Font font, {bool titolo = false}) {
+    return pw.Expanded(
+      child: pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+        child: pw.Text(
+          testo,
+          style: pw.TextStyle(font: font, fontSize: titolo ? 9 : 10),
+        ),
+      ),
+    );
+  }
+
+  return pw.Column(
+    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+    children: [
+      pw.Text(
+        'Aperture',
+        style: pw.TextStyle(font: medio, fontSize: 12, color: PdfColors.blue800),
+      ),
+      pw.SizedBox(height: 4),
+      pw.Container(
+        color: PdfColors.blue50,
+        child: pw.Row(
+          children: [
+            cella('Sigla', medio, titolo: true),
+            cella('Tipo', medio, titolo: true),
+            cella('Larghezza', medio, titolo: true),
+            cella('Altezza', medio, titolo: true),
+            cella('Davanzale', medio, titolo: true),
+          ],
+        ),
+      ),
+      for (final indice in indici)
+        pw.Container(
+          decoration: const pw.BoxDecoration(
+            border: pw.Border(
+              bottom: pw.BorderSide(color: PdfColors.grey400, width: 0.4),
+            ),
+          ),
+          child: pw.Row(
+            children: [
+              cella(siglaApertura(aperture, indice), regolare),
+              cella(aperture[indice].tipo, regolare),
+              cella(aperture[indice].larghezza, regolare),
+              cella(aperture[indice].altezza, regolare),
+              cella(aperture[indice].davanzale, regolare),
+            ],
+          ),
+        ),
+    ],
+  );
 }
 
 double _altezzaRiga(int quante, double altezzaMisure) {
@@ -241,12 +326,21 @@ _Riquadro _riquadro(DatiLavagna dati) {
   }
 
   for (final tratto in dati.tratti) {
-    for (final punto in tratto) {
+    for (final punto in tratto.punti) {
       aggiungi(punto.x, punto.y);
     }
   }
   for (final punto in dati.punti) {
     aggiungi(punto.x, punto.y);
+  }
+  for (final testo in dati.testi) {
+    aggiungi(testo.x, testo.y);
+    // Un piccolo spazio a destra e in basso, così il testo entra nel foglio.
+    aggiungi((testo.x + 0.16).clamp(0.0, 1.0), (testo.y + 0.05).clamp(0.0, 1.0));
+  }
+  for (final apertura in dati.aperture) {
+    aggiungi(apertura.x1, apertura.y1);
+    aggiungi(apertura.x2, apertura.y2);
   }
 
   if (minX == null) {
@@ -289,20 +383,62 @@ void _disegnaLavagna(
   }
 
   canvas
+    ..setLineCap(PdfLineCap.butt)
+    ..setLineJoin(PdfLineJoin.miter);
+
+  canvas
     ..setStrokeColor(PdfColors.black)
-    ..setLineWidth(1.6)
-    ..setLineCap(PdfLineCap.round)
-    ..setLineJoin(PdfLineJoin.round);
+    ..setLineWidth(1.2);
 
   for (final tratto in dati.tratti) {
-    if (tratto.length < 2) continue;
-    final primo = punto(tratto.first.x, tratto.first.y);
-    canvas.moveTo(primo.x, primo.y);
-    for (final pezzo in tratto.skip(1)) {
-      final prossimo = punto(pezzo.x, pezzo.y);
-      canvas.lineTo(prossimo.x, prossimo.y);
+    if (tratto.punti.length < 2) continue;
+    if (tratto.tipo == TipoTratto.linea) {
+      canvas.setLineWidth(1.6);
+      final primo = punto(tratto.punti.first.x, tratto.punti.first.y);
+      canvas.moveTo(primo.x, primo.y);
+      for (final pezzo in tratto.punti.skip(1)) {
+        final prossimo = punto(pezzo.x, pezzo.y);
+        canvas.lineTo(prossimo.x, prossimo.y);
+      }
+      canvas.strokePath();
     }
-    canvas.strokePath();
+  }
+
+  final segmentiMuro = <({Offset inizio, Offset fine, double spessore})>[];
+  for (final tratto in dati.tratti) {
+    if (tratto.tipo == TipoTratto.linea || tratto.punti.length < 2) continue;
+    final spesso = tratto.tipo == TipoTratto.muroEsterno ? 7.0 : 4.0;
+    for (var i = 0; i < tratto.punti.length - 1; i++) {
+      final a = punto(tratto.punti[i].x, tratto.punti[i].y);
+      final b = punto(tratto.punti[i + 1].x, tratto.punti[i + 1].y);
+      segmentiMuro.add((
+        inizio: Offset(a.x, a.y),
+        fine: Offset(b.x, b.y),
+        spessore: spesso,
+      ));
+    }
+  }
+  canvas
+    ..setStrokeColor(PdfColors.black)
+    ..setLineWidth(1.2);
+  for (final pezzo in contornoMuriDaSegmenti(segmentiMuro)) {
+    canvas
+      ..moveTo(pezzo.a.dx, pezzo.a.dy)
+      ..lineTo(pezzo.b.dx, pezzo.b.dy)
+      ..strokePath();
+  }
+
+  for (var i = 0; i < dati.aperture.length; i++) {
+    final apertura = dati.aperture[i];
+    final spesso = apertura.spessore >= 14 ? 7.0 : 4.0;
+    _disegnaAperturaPdf(
+      canvas,
+      punto(apertura.x1, apertura.y1),
+      punto(apertura.x2, apertura.y2),
+      spesso,
+      siglaApertura(dati.aperture, i),
+      font,
+    );
   }
 
   const raggio = 9.0;
@@ -331,4 +467,70 @@ void _disegnaLavagna(
         centro.y - corpo * 0.35,
       );
   }
+
+  const corpoTesto = 10.0;
+  for (final testoLibero in dati.testi) {
+    final origine = punto(testoLibero.x, testoLibero.y);
+    final righe = testoLibero.testo.split('\n');
+    canvas.setFillColor(PdfColors.black);
+    for (var i = 0; i < righe.length; i++) {
+      canvas.drawString(
+        font,
+        corpoTesto,
+        righe[i],
+        origine.x,
+        origine.y - corpoTesto * (0.8 + i * 1.15),
+      );
+    }
+  }
 }
+
+/// Rettangolo dell'apertura, con la sigla al centro.
+void _disegnaAperturaPdf(
+  PdfGraphics canvas,
+  PdfPoint inizio,
+  PdfPoint fine,
+  double spessore,
+  String sigla,
+  PdfFont font,
+) {
+  final dx = fine.x - inizio.x;
+  final dy = fine.y - inizio.y;
+  final lunghezza = math.sqrt(dx * dx + dy * dy);
+  if (lunghezza == 0) return;
+
+  final nx = -dy / lunghezza * spessore / 2;
+  final ny = dx / lunghezza * spessore / 2;
+  canvas
+    ..setFillColor(PdfColors.white)
+    ..moveTo(inizio.x + nx, inizio.y + ny)
+    ..lineTo(fine.x + nx, fine.y + ny)
+    ..lineTo(fine.x - nx, fine.y - ny)
+    ..lineTo(inizio.x - nx, inizio.y - ny)
+    ..closePath()
+    ..fillPath()
+    ..setStrokeColor(PdfColors.black)
+    ..setLineWidth(1.1)
+    ..moveTo(inizio.x + nx, inizio.y + ny)
+    ..lineTo(fine.x + nx, fine.y + ny)
+    ..lineTo(fine.x - nx, fine.y - ny)
+    ..lineTo(inizio.x - nx, inizio.y - ny)
+    ..closePath()
+    ..strokePath();
+
+  const corpo = 7.0;
+  final metriche = font.stringMetrics(sigla);
+  final larghezza = metriche.advanceWidth * corpo;
+  final centroX = (inizio.x + fine.x) / 2;
+  final centroY = (inizio.y + fine.y) / 2;
+  canvas
+    ..setFillColor(PdfColors.black)
+    ..drawString(
+      font,
+      corpo,
+      sigla,
+      centroX - larghezza / 2,
+      centroY - corpo * 0.35,
+    );
+}
+

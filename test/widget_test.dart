@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:calcolo_flutter/dati_lavagna.dart';
 import 'package:calcolo_flutter/lavagna_disegno.dart';
 import 'package:calcolo_flutter/main.dart';
 import 'package:flutter/services.dart';
@@ -21,6 +22,22 @@ Map<String, dynamic> lavagnaSalvata(SharedPreferences prefs) {
   throw StateError('Lavagna attiva mancante');
 }
 
+/// Punti di un tratto salvato. Le lavagne vecchie erano solo un elenco.
+List puntiTrattoSalvato(dynamic tratto) {
+  if (tratto is List) return tratto;
+  return (tratto as Map<String, dynamic>)['punti'] as List;
+}
+
+String tipoTrattoSalvato(dynamic tratto) {
+  if (tratto is List) return 'linea';
+  return (tratto as Map<String, dynamic>)['tipo'] as String? ?? 'linea';
+}
+
+Future<void> apriSchedaMisure(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('scheda-misure')));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -35,7 +52,7 @@ void main() {
     expect(find.text('Azzera'), findsOneWidget);
     expect(find.text('Annulla'), findsOneWidget);
     expect(find.text('IVA'), findsOneWidget);
-    expect(find.text('Lavagna'), findsOneWidget);
+    expect(find.text('RILIEVO'), findsOneWidget);
     expect(find.text('0,00'), findsOneWidget);
   });
 
@@ -152,7 +169,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('RAI'), findsOneWidget);
-    expect(find.text('Lavagna'), findsOneWidget);
+    expect(find.text('RILIEVO'), findsOneWidget);
     expect(find.text('Decimali:'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -160,14 +177,16 @@ void main() {
   testWidgets('la lavagna salva una riga di misura', (tester) async {
     await tester.pumpWidget(const AppCalcolatrice());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Lavagna'));
+    await tester.tap(find.text('RILIEVO'));
     await tester.pumpAndSettle();
 
     expect(find.text('Lavagna 1'), findsOneWidget);
-    expect(find.text('Disegna'), findsOneWidget);
-    expect(find.text('Punto'), findsWidgets);
-    expect(find.text('PDF'), findsOneWidget);
+    expect(find.byTooltip('Disegna'), findsOneWidget);
+    expect(find.byTooltip('Punto'), findsOneWidget);
+    expect(find.byTooltip('PDF'), findsOneWidget);
+    expect(find.text('Disegno'), findsOneWidget);
 
+    await apriSchedaMisure(tester);
     await tester.tap(find.text('Riga'));
     await tester.pumpAndSettle();
 
@@ -186,8 +205,9 @@ void main() {
   testWidgets('toccando la casella punto compare la tastiera', (tester) async {
     await tester.pumpWidget(const AppCalcolatrice());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Lavagna'));
+    await tester.tap(find.text('RILIEVO'));
     await tester.pumpAndSettle();
+    await apriSchedaMisure(tester);
     await tester.tap(find.text('Riga'));
     await tester.pumpAndSettle();
 
@@ -201,8 +221,9 @@ void main() {
     await tester.pumpWidget(const AppCalcolatrice());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Lavagna'));
+    await tester.tap(find.text('RILIEVO'));
     await tester.pumpAndSettle();
+    await apriSchedaMisure(tester);
     await tester.tap(find.text('Riga'));
     await tester.pumpAndSettle();
 
@@ -214,8 +235,9 @@ void main() {
 
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Lavagna'));
+    await tester.tap(find.text('RILIEVO'));
     await tester.pumpAndSettle();
+    await apriSchedaMisure(tester);
 
     expect(find.text('4,20'), findsOneWidget);
   });
@@ -223,7 +245,7 @@ void main() {
   testWidgets('si possono aggiungere linee e punti anche dopo', (tester) async {
     await tester.pumpWidget(const AppCalcolatrice());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Lavagna'));
+    await tester.tap(find.text('RILIEVO'));
     await tester.pumpAndSettle();
 
     final tela = find.byWidgetPredicate(
@@ -237,7 +259,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Punto'));
+    await tester.tap(find.byTooltip('Punto'));
     await tester.pumpAndSettle();
     await tester.tapAt(area.topLeft + const Offset(40, 40));
     await tester.pumpAndSettle();
@@ -246,10 +268,10 @@ void main() {
 
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Lavagna'));
+    await tester.tap(find.text('RILIEVO'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Disegna'));
+    await tester.tap(find.byTooltip('Disegna'));
     await tester.pumpAndSettle();
     final telaRiaperta = tester.getRect(
       find.byWidgetPredicate(
@@ -262,7 +284,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Punto'));
+    await tester.tap(find.byTooltip('Punto'));
     await tester.pumpAndSettle();
     await tester.tapAt(
       telaRiaperta.topLeft +
@@ -273,7 +295,7 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final salvato = lavagnaSalvata(prefs);
     expect((salvato['tratti'] as List).length, 2);
-    expect(((salvato['tratti'] as List).first as List).length, 2);
+    expect(puntiTrattoSalvato((salvato['tratti'] as List).first).length, 2);
     expect((salvato['punti'] as List).length, 3);
 
     final punti = salvato['punti'] as List;
@@ -288,7 +310,7 @@ void main() {
   ) async {
     await tester.pumpWidget(const AppCalcolatrice());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Lavagna'));
+    await tester.tap(find.text('RILIEVO'));
     await tester.pumpAndSettle();
 
     final tela = find.byWidgetPredicate(
@@ -296,14 +318,14 @@ void main() {
     );
     final area = tester.getRect(tela);
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Punto'));
+    await tester.tap(find.byTooltip('Punto'));
     await tester.pumpAndSettle();
     await tester.tapAt(area.topLeft + const Offset(40, 40));
     await tester.pumpAndSettle();
     await tester.tapAt(area.topLeft + const Offset(160, 180));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Misura'));
+    await tester.tap(find.byTooltip('Misura'));
     await tester.pumpAndSettle();
     await tester.tapAt(area.topLeft + const Offset(40, 40));
     await tester.pumpAndSettle();
@@ -315,10 +337,6 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Salva'));
     await tester.pumpAndSettle();
 
-    expect(find.text('1'), findsWidgets);
-    expect(find.text('2'), findsWidgets);
-    expect(find.text('4,20'), findsOneWidget);
-
     final prefs = await SharedPreferences.getInstance();
     final salvato = lavagnaSalvata(prefs);
     final misure = salvato['misure'] as List;
@@ -327,12 +345,12 @@ void main() {
     expect((misure.first as Map<String, dynamic>)['altroPunto'], '2');
     expect((misure.first as Map<String, dynamic>)['distanza'], '4,20');
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Punto'));
+    await tester.tap(find.byTooltip('Punto'));
     await tester.pumpAndSettle();
     await tester.tapAt(area.topLeft + const Offset(220, 60));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Verifica'));
+    await tester.tap(find.byTooltip('Verifica'));
     await tester.pumpAndSettle();
     await tester.tapAt(area.topLeft + const Offset(40, 40));
     await tester.pumpAndSettle();
@@ -342,6 +360,11 @@ void main() {
     expect(pittore.puntoSelezionato, 1);
     expect(pittore.puntiCollegati, contains(2));
     expect(pittore.puntiCollegati, isNot(contains(3)));
+    expect(find.text('Misure dal punto 1'), findsOneWidget);
+    expect(find.text('1 → 2: 4,20 m'), findsOneWidget);
+
+    await apriSchedaMisure(tester);
+    expect(find.text('4,20'), findsOneWidget);
   });
 
   testWidgets('una linea si seziona, si cancella e la vista si ingrandisce', (
@@ -349,7 +372,7 @@ void main() {
   ) async {
     await tester.pumpWidget(const AppCalcolatrice());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Lavagna'));
+    await tester.tap(find.text('RILIEVO'));
     await tester.pumpAndSettle();
 
     final tela = find.byWidgetPredicate(
@@ -368,9 +391,9 @@ void main() {
     var salvato =
         lavagnaSalvata(prefs);
     expect((salvato['tratti'] as List).length, 1);
-    expect(((salvato['tratti'] as List).first as List).length, 2);
+    expect(puntiTrattoSalvato((salvato['tratti'] as List).first).length, 2);
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Seziona'));
+    await tester.tap(find.byTooltip('Seziona'));
     await tester.pumpAndSettle();
     await tester.tapAt(inizio + const Offset(80, 0));
     await tester.pumpAndSettle();
@@ -380,11 +403,11 @@ void main() {
         lavagnaSalvata(prefs);
     expect((salvato['tratti'] as List).length, 2);
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Cancella'));
+    await tester.tap(find.byTooltip('Cancella'));
     await tester.pumpAndSettle();
     await tester.tapAt(inizio + const Offset(30, 0));
     await tester.pumpAndSettle();
-    expect(find.text('Vuoi cancellare questa linea?'), findsOneWidget);
+    expect(find.text('Vuoi cancellare questo tratto?'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Sì'));
     await tester.pumpAndSettle();
 
@@ -393,12 +416,12 @@ void main() {
         lavagnaSalvata(prefs);
     expect((salvato['tratti'] as List).length, 1);
 
-    await tester.tap(find.widgetWithText(OutlinedButton, '+'));
+    await tester.tap(find.byTooltip('Ingrandisci'));
     await tester.pumpAndSettle();
     final pittore = tester.widget<CustomPaint>(tela).painter! as PittoreLavagna;
     expect(pittore.scala, greaterThan(1));
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Sposta'));
+    await tester.tap(find.byTooltip('Sposta'));
     await tester.pumpAndSettle();
     await tester.timedDragFrom(
       area.center,
@@ -416,7 +439,7 @@ void main() {
   ) async {
     await tester.pumpWidget(const AppCalcolatrice());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Lavagna'));
+    await tester.tap(find.text('RILIEVO'));
     await tester.pumpAndSettle();
 
     final tela = find.byWidgetPredicate(
@@ -434,7 +457,7 @@ void main() {
     var prefs = await SharedPreferences.getInstance();
     var salvato =
         lavagnaSalvata(prefs);
-    final prima = (salvato['tratti'] as List).first as List;
+    final prima = puntiTrattoSalvato((salvato['tratti'] as List).first);
     final finePrima = prima.last as Map<String, dynamic>;
 
     // Parte un poco a destra del vertice: deve agganciarsi lo stesso.
@@ -449,16 +472,16 @@ void main() {
     salvato =
         lavagnaSalvata(prefs);
     expect((salvato['tratti'] as List).length, 2);
-    final seconda = (salvato['tratti'] as List)[1] as List;
+    final seconda = puntiTrattoSalvato((salvato['tratti'] as List)[1]);
     final inizioSeconda = seconda.first as Map<String, dynamic>;
     expect(inizioSeconda['x'], closeTo(finePrima['x'] as num, 0.001));
     expect(inizioSeconda['y'], closeTo(finePrima['y'] as num, 0.001));
 
-    // Arriva vicino al centro della prima linea: deve fermarsi sulla linea.
+    // Con ORTHO la linea sale dritta e si ferma sulla prima linea.
     final centroPrima = inizio + const Offset(70, 0);
     await tester.timedDragFrom(
-      area.topLeft + const Offset(40, 180),
-      centroPrima - (area.topLeft + const Offset(40, 180)) + const Offset(0, 8),
+      centroPrima + const Offset(0, 120),
+      const Offset(0, -112),
       const Duration(milliseconds: 300),
     );
     await tester.pumpAndSettle();
@@ -469,7 +492,7 @@ void main() {
     final tratti = salvato['tratti'] as List;
     // La prima linea si spezza nel punto di contatto.
     expect(tratti.length, greaterThanOrEqualTo(4));
-    final terza = tratti.last as List;
+    final terza = puntiTrattoSalvato(tratti.last);
     final fineTerza = terza.last as Map<String, dynamic>;
     final yLinea = (prima.first as Map<String, dynamic>)['y'] as num;
     expect(fineTerza['y'], closeTo(yLinea, 0.01));
@@ -478,8 +501,9 @@ void main() {
   testWidgets('ogni lavagna tiene i suoi punti e le sue misure', (tester) async {
     await tester.pumpWidget(const AppCalcolatrice());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Lavagna'));
+    await tester.tap(find.text('RILIEVO'));
     await tester.pumpAndSettle();
+    await apriSchedaMisure(tester);
 
     await tester.tap(find.text('Riga'));
     await tester.pumpAndSettle();
@@ -499,6 +523,7 @@ void main() {
     expect(find.text('Le tue lavagne'), findsOneWidget);
     await tester.tap(find.text('Lavagna 1'));
     await tester.pumpAndSettle();
+    await apriSchedaMisure(tester);
 
     expect(find.text('Lavagna 1'), findsOneWidget);
     expect(find.text('4,20'), findsOneWidget);
@@ -522,10 +547,323 @@ void main() {
 
     await tester.pumpWidget(const AppCalcolatrice());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Lavagna'));
+    await tester.tap(find.text('RILIEVO'));
     await tester.pumpAndSettle();
+    await apriSchedaMisure(tester);
 
     expect(find.text('Lavagna 1'), findsOneWidget);
     expect(find.text('4,20'), findsOneWidget);
+  });
+
+  testWidgets('ORTHO è acceso e la linea resta in asse', (tester) async {
+    await tester.pumpWidget(const AppCalcolatrice());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RILIEVO'));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('ORTHO'), findsOneWidget);
+    expect(
+      find.textContaining('ORTHO attivo'),
+      findsOneWidget,
+    );
+
+    final tela = find.byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter is PittoreLavagna,
+    );
+    final area = tester.getRect(tela);
+    await tester.timedDragFrom(
+      area.topLeft + const Offset(40, 40),
+      const Offset(120, 40),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pumpAndSettle();
+
+    var prefs = await SharedPreferences.getInstance();
+    var salvato = lavagnaSalvata(prefs);
+    var tratto = puntiTrattoSalvato((salvato['tratti'] as List).first);
+    var inizio = tratto.first as Map<String, dynamic>;
+    var fine = tratto.last as Map<String, dynamic>;
+    expect(fine['y'], closeTo(inizio['y'] as num, 0.001));
+    expect(fine['x'], isNot(closeTo(inizio['x'] as num, 0.001)));
+
+    await tester.tap(find.byTooltip('ORTHO'));
+    await tester.pumpAndSettle();
+    await tester.timedDragFrom(
+      area.topLeft + const Offset(40, 120),
+      const Offset(90, 50),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pumpAndSettle();
+
+    prefs = await SharedPreferences.getInstance();
+    salvato = lavagnaSalvata(prefs);
+    tratto = puntiTrattoSalvato((salvato['tratti'] as List).last);
+    inizio = tratto.first as Map<String, dynamic>;
+    fine = tratto.last as Map<String, dynamic>;
+    expect(fine['x'], isNot(closeTo(inizio['x'] as num, 0.01)));
+    expect(fine['y'], isNot(closeTo(inizio['y'] as num, 0.01)));
+  });
+
+  test('una lavagna salvata prima, senza testi, si apre lo stesso', () {
+    final dati = DatiLavagna.fromJson({
+      'tratti': [
+        [
+          {'x': 0.1, 'y': 0.2},
+          {'x': 0.4, 'y': 0.2},
+        ],
+      ],
+    });
+    expect(dati.testi, isEmpty);
+  });
+
+  test('una linea salvata prima resta una linea', () {
+    final dati = DatiLavagna.fromJson({
+      'tratti': [
+        [
+          {'x': 0.1, 'y': 0.2},
+          {'x': 0.4, 'y': 0.2},
+        ],
+      ],
+    });
+    expect(dati.tratti.single.tipo, TipoTratto.linea);
+    expect(dati.tratti.single.punti.length, 2);
+  });
+
+  testWidgets('si possono disegnare muro esterno e muro interno', (tester) async {
+    await tester.pumpWidget(const AppCalcolatrice());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RILIEVO'));
+    await tester.pumpAndSettle();
+
+    final tela = find.byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter is PittoreLavagna,
+    );
+    final area = tester.getRect(tela);
+
+    await tester.tap(find.byTooltip('Muro esterno'));
+    await tester.pumpAndSettle();
+    await tester.timedDragFrom(
+      area.topLeft + const Offset(30, 40),
+      const Offset(140, 0),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Muro interno'));
+    await tester.pumpAndSettle();
+    await tester.timedDragFrom(
+      area.topLeft + const Offset(30, 90),
+      const Offset(140, 0),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    final tratti = lavagnaSalvata(prefs)['tratti'] as List;
+    expect(tratti.length, 2);
+    expect(tipoTrattoSalvato(tratti[0]), 'muroEsterno');
+    expect(tipoTrattoSalvato(tratti[1]), 'muroInterno');
+  });
+
+  testWidgets('OSNAP si può spegnere e la linea non si aggancia', (tester) async {
+    await tester.pumpWidget(const AppCalcolatrice());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RILIEVO'));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('OSNAP'), findsOneWidget);
+
+    final tela = find.byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter is PittoreLavagna,
+    );
+    final area = tester.getRect(tela);
+    final inizio = area.topLeft + const Offset(40, 60);
+    await tester.timedDragFrom(
+      inizio,
+      const Offset(140, 0),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('OSNAP'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('OSNAP spento'), findsOneWidget);
+
+    await tester.timedDragFrom(
+      inizio + const Offset(152, 10),
+      const Offset(0, 90),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    final salvato = lavagnaSalvata(prefs);
+    final prima = puntiTrattoSalvato((salvato['tratti'] as List).first);
+    final finePrima = prima.last as Map<String, dynamic>;
+    final seconda = puntiTrattoSalvato((salvato['tratti'] as List)[1]);
+    final inizioSeconda = seconda.first as Map<String, dynamic>;
+    expect(inizioSeconda['x'], isNot(closeTo(finePrima['x'] as num, 0.001)));
+  });
+
+  testWidgets('il testo libero si scrive, si modifica e si sposta', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const AppCalcolatrice());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RILIEVO'));
+    await tester.pumpAndSettle();
+
+    final tela = find.byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter is PittoreLavagna,
+    );
+    final area = tester.getRect(tela);
+    final dove = area.topLeft + const Offset(36, 48);
+
+    await tester.tap(find.byTooltip('Testo'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(dove);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'Cucina');
+    await tester.tap(find.text('Salva'));
+    await tester.pumpAndSettle();
+
+    var prefs = await SharedPreferences.getInstance();
+    var testi = lavagnaSalvata(prefs)['testi'] as List;
+    expect(testi, hasLength(1));
+    expect((testi.first as Map)['testo'], 'Cucina');
+    final xPrima = (testi.first as Map)['x'] as num;
+    final yPrima = (testi.first as Map)['y'] as num;
+
+    await tester.tapAt(dove + const Offset(8, 8));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Sala');
+    await tester.tap(find.text('Salva'));
+    await tester.pumpAndSettle();
+
+    prefs = await SharedPreferences.getInstance();
+    testi = lavagnaSalvata(prefs)['testi'] as List;
+    expect((testi.first as Map)['testo'], 'Sala');
+
+    await tester.timedDragFrom(
+      dove + const Offset(8, 8),
+      const Offset(50, 40),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pumpAndSettle();
+
+    prefs = await SharedPreferences.getInstance();
+    testi = lavagnaSalvata(prefs)['testi'] as List;
+    expect((testi.first as Map)['x'], isNot(closeTo(xPrima, 0.001)));
+    expect((testi.first as Map)['y'], isNot(closeTo(yPrima, 0.001)));
+  });
+
+  testWidgets('due tocchi sul muro creano un\'apertura con la sigla', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const AppCalcolatrice());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RILIEVO'));
+    await tester.pumpAndSettle();
+
+    final tela = find.byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter is PittoreLavagna,
+    );
+    final area = tester.getRect(tela);
+
+    await tester.tap(find.byTooltip('Muro esterno'));
+    await tester.pumpAndSettle();
+    await tester.timedDragFrom(
+      area.topLeft + const Offset(30, 40),
+      const Offset(160, 0),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Apertura'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tocca il muro in un punto, poi nell\'altro.'), findsOneWidget);
+
+    await tester.tapAt(area.topLeft + const Offset(60, 40));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Ora tocca il secondo punto sullo stesso muro.'),
+      findsOneWidget,
+    );
+
+    await tester.tapAt(area.topLeft + const Offset(130, 40));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Apertura nel muro'), findsOneWidget);
+    final campi = find.byType(TextField);
+    await tester.enterText(campi.at(0), '1,20');
+    await tester.enterText(campi.at(1), '1,50');
+    await tester.enterText(campi.at(2), '0,90');
+    await tester.tap(find.text('P'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Salva'));
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    final aperture = lavagnaSalvata(prefs)['aperture'] as List;
+    expect(aperture, hasLength(1));
+    expect((aperture.first as Map)['tipo'], 'P');
+    expect((aperture.first as Map)['larghezza'], '1,20');
+    expect((aperture.first as Map)['altezza'], '1,50');
+    expect((aperture.first as Map)['davanzale'], '0,90');
+
+    await apriSchedaMisure(tester);
+    expect(find.text('Aperture'), findsOneWidget);
+    expect(find.text('P1'), findsOneWidget);
+    expect(find.text('1,20'), findsOneWidget);
+    expect(find.text('1,50'), findsOneWidget);
+    expect(find.text('0,90'), findsOneWidget);
+  });
+
+  test('una lavagna vecchia senza aperture si legge lo stesso', () {
+    final dati = DatiLavagna.fromJson({
+      'tratti': [],
+      'punti': [],
+      'misure': [],
+    });
+    expect(dati.aperture, isEmpty);
+    expect(
+      siglaApertura([
+        AperturaLavagna(
+          x1: 0,
+          y1: 0,
+          x2: 1,
+          y2: 0,
+          spessore: 10,
+          tipo: 'F',
+          larghezza: '',
+          altezza: '',
+          davanzale: '',
+        ),
+        AperturaLavagna(
+          x1: 0,
+          y1: 0,
+          x2: 1,
+          y2: 0,
+          spessore: 10,
+          tipo: 'P',
+          larghezza: '',
+          altezza: '',
+          davanzale: '',
+        ),
+        AperturaLavagna(
+          x1: 0,
+          y1: 0,
+          x2: 1,
+          y2: 0,
+          spessore: 10,
+          tipo: 'F',
+          larghezza: '',
+          altezza: '',
+          davanzale: '',
+        ),
+      ], 2),
+      'F2',
+    );
   });
 }

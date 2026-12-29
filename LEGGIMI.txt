@@ -95,24 +95,45 @@ COME SI USA
   Toccando queste caselle compare la tastiera con i numeri.
   Puoi aggiungere, eliminare o duplicare le aperture.
   Scorri a destra o a sinistra per passare da un'apertura all'altra.
-- Lavagna: apre lo schizzo del locale.
+- RILIEVO: apre lo schizzo del locale.
   Puoi avere più lavagne. Ognuna tiene i suoi disegni, punti e misure.
+  Ogni rilievo ha due schede: Disegno e Misure.
+  Disegno lascia più spazio allo schizzo. Misure mostra la tabella.
   Tocca il nome in alto per passare da una lavagna all'altra.
   Il tasto + crea una lavagna nuova. La matita cambia il nome.
   Nell'elenco, Elimina questa toglie la lavagna aperta.
+  I comandi sono icone colorate. Tieni premuto il dito sull'icona
+  per leggere il nome. Sul computer basta passare il mouse.
   Disegna: trascina il dito. La linea viene dritta, dall'inizio alla fine.
+  Muro esterno: trascina un muro largo, per i muri esterni.
+  Muro interno: trascina un muro più stretto, per i muri interni.
+  Se due muri si toccano, l'angolo si chiude da solo.
+  Se ingrandisci o rimpicciolisci, anche la larghezza del muro cambia.
+  ORTHO è acceso all'inizio: la linea resta solo orizzontale o verticale.
+  Tocca di nuovo l'icona ORTHO per spegnerlo e disegnare anche in diagonale.
   Se parti o arrivi vicino a un vertice, a un punto o a una linea, si aggancia da sola.
   Il quadratino arancione mostra il punto di aggancio.
+  OSNAP è acceso all'inizio. Tocca di nuovo l'icona per spegnere l'aggancio.
   Punto: tocca la lavagna per mettere un numero.
   Tocca un punto già messo per cambiare numero o eliminarlo.
+  Testo: tocca la lavagna e scrivi una nota.
+  Tocca un testo per modificarlo o eliminarlo.
+  Trascina un testo per spostarlo.
+  Se ingrandisci o rimpicciolisci, anche il testo cambia grandezza.
+  Apertura: tocca un muro in due punti.
+  Tra i due punti compare un rettangolo nello spessore del muro.
+  Poi si scrivono larghezza, altezza, davanzale e il tipo: F, PF o P.
+  Al centro del rettangolo compare la sigla piccola: F1, PF1, P1 e così via.
+  Nella scheda Misure, in basso, c'è l'elenco delle aperture.
   Misura: tocca un punto, poi un altro punto.
   Si apre la richiesta della distanza: la scrivi a mano, in metri.
   Punto, altro punto e distanza si compilano da soli nella tabella.
   Seziona: tocca una linea per dividerla in due pezzi.
-  Cancella: tocca una linea per eliminare solo quella linea.
+  Cancella: tocca una linea, un testo o un'apertura per eliminare solo quello.
   Sposta: trascina con un dito per muovere la lavagna.
   Verifica: tocca un punto. Diventano verdi i punti che hanno già
   una distanza scritta rispetto a quel punto.
+  In basso compare un piccolo riepilogo di quelle misure.
   I tasti + e - ingrandiscono o rimpiccioliscono. Vista torna alla misura normale.
   Con due dita puoi anche fare zoom e spostare la lavagna.
   Puoi anche premere Riga e scrivere a mano.

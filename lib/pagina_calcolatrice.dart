@@ -430,7 +430,7 @@ class _PaginaCalcolatriceState extends State<PaginaCalcolatrice> {
                   child: const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                     child: Text(
-                      'Lavagna',
+                      'RILIEVO',
                       style: TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w800,

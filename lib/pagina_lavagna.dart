@@ -8,7 +8,19 @@ import 'geometria_lavagna.dart';
 import 'lavagna_disegno.dart';
 import 'pdf_lavagna.dart';
 
-enum ModoLavagna { disegna, punto, misura, seziona, cancella, sposta, verifica }
+enum ModoLavagna {
+  disegna,
+  muroEsterno,
+  muroInterno,
+  punto,
+  testo,
+  apertura,
+  misura,
+  seziona,
+  cancella,
+  sposta,
+  verifica,
+}
 
 /// Schermata della lavagna: linee dritte, punti numerati e tabella delle distanze.
 class PaginaLavagna extends StatefulWidget {
@@ -24,8 +36,15 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
   ModoLavagna _modo = ModoLavagna.disegna;
   final List<PuntoLavagna> _trattoInCorso = [];
   PuntoNumerato? _primoPuntoMisura;
+  ColpoLinea? _primoColpoApertura;
   int? _puntoVerifica;
   bool _pronto = false;
+  bool _ortho = true;
+  bool _osnap = true;
+  bool _schedaMisure = false;
+  TestoLavagna? _testoPreso;
+  Offset _scartoTesto = Offset.zero;
+  bool _testoSpostato = false;
 
   double _scala = 1;
   Offset _spostamento = Offset.zero;
@@ -67,9 +86,12 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     _modo = ModoLavagna.disegna;
     _trattoInCorso.clear();
     _primoPuntoMisura = null;
+    _primoColpoApertura = null;
     _puntoVerifica = null;
+    _schedaMisure = false;
     _scala = 1;
     _spostamento = Offset.zero;
+    _lasciaTesto();
     _annullaDisegnoInCorso();
   }
 
@@ -219,6 +241,35 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     return (locale - _spostamento) / _scala;
   }
 
+  Offset _telaASchermo(Offset tela) {
+    return tela * _scala + _spostamento;
+  }
+
+  /// Punto finale della linea: con ORTHO resta in asse, poi prova l'aggancio.
+  ({PuntoLavagna punto, AggancioLavagna? aggancio}) _fineLinea(Offset locale) {
+    if (_trattoInCorso.isEmpty || _areaTela == Size.zero) {
+      return _puntoMagnetico(locale);
+    }
+
+    final inizio = _trattoInCorso.first;
+    var candidato = _puntoDaTocco(locale, _areaTela);
+    if (_ortho) {
+      candidato = puntoOrtho(inizio: inizio, fine: candidato, area: _areaTela);
+    }
+
+    final localeAggancio = _ortho
+        ? _telaASchermo(puntoInPixel(candidato, _areaTela))
+        : locale;
+    final magnete = _puntoMagnetico(localeAggancio);
+    if (!_ortho || magnete.aggancio == null) {
+      return _ortho ? (punto: candidato, aggancio: null) : magnete;
+    }
+    if (sonoOrtho(inizio, magnete.punto, _areaTela)) {
+      return magnete;
+    }
+    return (punto: candidato, aggancio: null);
+  }
+
   PuntoLavagna _puntoDaTocco(Offset locale, Size area) {
     final tela = _schermoATela(locale);
     final x = (tela.dx / area.width).clamp(0.0, 1.0);
@@ -231,7 +282,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     Offset locale,
   ) {
     final libero = _puntoDaTocco(locale, _areaTela);
-    if (_areaTela == Size.zero) {
+    if (!_osnap || _areaTela == Size.zero) {
       return (punto: libero, aggancio: null);
     }
 
@@ -270,8 +321,9 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     );
     if (colpo == null) return;
 
+    final tipo = precedenti[colpo.indiceTratto].tipo;
     final pezzi = spezzaTratto(
-      tratto: precedenti[colpo.indiceTratto],
+      tratto: precedenti[colpo.indiceTratto].punti,
       colpo: colpo,
       area: _areaTela,
       margine: 4,
@@ -279,7 +331,10 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     if (pezzi == null) return;
 
     _dati.tratti.removeAt(colpo.indiceTratto);
-    _dati.tratti.insertAll(colpo.indiceTratto, pezzi);
+    _dati.tratti.insertAll(
+      colpo.indiceTratto,
+      pezzi.map((punti) => TrattoLavagna(punti: punti, tipo: tipo)),
+    );
   }
 
   PuntoNumerato? _puntoVicino(Offset locale, Size area) {
@@ -313,6 +368,18 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     return int.tryParse(pulito) == numero;
   }
 
+  /// Misure già scritte che partono dal punto scelto, o ci arrivano.
+  List<MisuraLavagna> get _misureVerifica {
+    final scelto = _puntoVerifica;
+    if (scelto == null) return [];
+
+    return _dati.misure.where((misura) {
+      if (misura.distanza.trim().isEmpty) return false;
+      return _stessoNumero(misura.punto, scelto) ||
+          _stessoNumero(misura.altroPunto, scelto);
+    }).toList();
+  }
+
   /// Punti che hanno già una distanza scritta rispetto al punto scelto.
   Set<int> get _puntiCollegati {
     final scelto = _puntoVerifica;
@@ -342,13 +409,57 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     });
   }
 
+  /// Trova il testo sotto il dito. Si parte dall'ultimo, quello sopra.
+  TestoLavagna? _testoSottoIlDito(Offset locale, Size area) {
+    if (_areaTela == Size.zero) return null;
+    final tela = _schermoATela(locale);
+    for (final testo in _dati.testi.reversed) {
+      final pittore = preparaTestoLavagna(testo.testo);
+      final sinistra = testo.x * area.width;
+      final alto = testo.y * area.height;
+      final riquadro = Rect.fromLTWH(
+        sinistra,
+        alto,
+        pittore.width,
+        pittore.height,
+      ).inflate(10 / _scala);
+      if (riquadro.contains(tela)) return testo;
+    }
+    return null;
+  }
+
+  void _lasciaTesto() {
+    _testoPreso = null;
+    _scartoTesto = Offset.zero;
+    _testoSpostato = false;
+  }
+
+  void _spostaTestoPreso(Offset locale, Size area) {
+    final testo = _testoPreso;
+    if (testo == null || area == Size.zero) return;
+    final tela = _schermoATela(locale);
+    setState(() {
+      testo.x = ((tela.dx - _scartoTesto.dx) / area.width).clamp(0.0, 1.0);
+      testo.y = ((tela.dy - _scartoTesto.dy) / area.height).clamp(0.0, 1.0);
+      _testoSpostato = true;
+    });
+  }
+
   Future<void> _gestisciTocco(Offset locale, Size area) async {
     if (_modo == ModoLavagna.verifica) {
       _verificaPunto(locale, area);
       return;
     }
+    if (_modo == ModoLavagna.testo) {
+      await _gestisciToccoTesto(locale, area);
+      return;
+    }
     if (_modo == ModoLavagna.punto || _modo == ModoLavagna.misura) {
       await _gestisciToccoPunto(locale, area);
+      return;
+    }
+    if (_modo == ModoLavagna.apertura) {
+      await _gestisciToccoApertura(locale, area);
       return;
     }
     if (_modo == ModoLavagna.seziona) {
@@ -416,12 +527,181 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     await _salva();
   }
 
+  ColpoLinea? _muroSottoIlDito(Offset locale, Size area) {
+    final colpo = _lineaSottoIlDito(locale, area);
+    if (colpo == null) return null;
+    if (_dati.tratti[colpo.indiceTratto].tipo == TipoTratto.linea) return null;
+    return colpo;
+  }
+
+  Future<void> _gestisciToccoApertura(Offset locale, Size area) async {
+    final colpo = _muroSottoIlDito(locale, area);
+    if (colpo == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Tocca un muro, non una linea.')),
+      );
+      return;
+    }
+
+    final primo = _primoColpoApertura;
+    if (primo == null) {
+      setState(() => _primoColpoApertura = colpo);
+      return;
+    }
+
+    if (primo.indiceTratto != colpo.indiceTratto ||
+        primo.indiceSegmento != colpo.indiceSegmento) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Il secondo punto deve stare sullo stesso muro.')),
+      );
+      return;
+    }
+
+    if ((colpo.punto - primo.punto).distance * _scala < 8) return;
+
+    final dati = await _chiediApertura();
+    if (!mounted) return;
+    setState(() => _primoColpoApertura = null);
+    if (dati == null) return;
+
+    final tratto = _dati.tratti[colpo.indiceTratto];
+    setState(() {
+      _dati.aperture.add(
+        AperturaLavagna(
+          x1: primo.punto.dx / area.width,
+          y1: primo.punto.dy / area.height,
+          x2: colpo.punto.dx / area.width,
+          y2: colpo.punto.dy / area.height,
+          spessore: spessoreTratto(tratto.tipo),
+          tipo: dati.tipo,
+          larghezza: dati.larghezza,
+          altezza: dati.altezza,
+          davanzale: dati.davanzale,
+        ),
+      );
+    });
+    await _salva();
+  }
+
+  Future<({String tipo, String larghezza, String altezza, String davanzale})?>
+  _chiediApertura() async {
+    final larghezza = TextEditingController();
+    final altezza = TextEditingController();
+    final davanzale = TextEditingController();
+    var tipo = 'F';
+
+    final salvato = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, aggiorna) {
+            return AlertDialog(
+              title: const Text('Apertura nel muro'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: larghezza,
+                      autofocus: true,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'[0-9,\.]')),
+                      ],
+                      decoration: const InputDecoration(
+                        labelText: 'Larghezza',
+                        hintText: 'Esempio: 1,20',
+                      ),
+                    ),
+                    TextField(
+                      controller: altezza,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'[0-9,\.]')),
+                      ],
+                      decoration: const InputDecoration(
+                        labelText: 'Altezza',
+                        hintText: 'Esempio: 1,50',
+                      ),
+                    ),
+                    TextField(
+                      controller: davanzale,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'[0-9,\.]')),
+                      ],
+                      decoration: const InputDecoration(
+                        labelText: 'Davanzale',
+                        hintText: 'Esempio: 0,90',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text('Tipo'),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final scelta in ['F', 'PF', 'P'])
+                          ChoiceChip(
+                            label: Text(scelta),
+                            selected: tipo == scelta,
+                            onSelected: (_) => aggiorna(() => tipo = scelta),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('Annulla'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: const Text('Salva'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    final risultato = salvato == true
+        ? (
+            tipo: tipo,
+            larghezza: larghezza.text.trim(),
+            altezza: altezza.text.trim(),
+            davanzale: davanzale.text.trim(),
+          )
+        : null;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      larghezza.dispose();
+      altezza.dispose();
+      davanzale.dispose();
+    });
+    return risultato;
+  }
+
   Future<void> _sezionaLinea(Offset locale, Size area) async {
     final colpo = _lineaSottoIlDito(locale, area);
     if (colpo == null) return;
 
+    final tipo = _dati.tratti[colpo.indiceTratto].tipo;
     final pezzi = spezzaTratto(
-      tratto: _dati.tratti[colpo.indiceTratto],
+      tratto: _dati.tratti[colpo.indiceTratto].punti,
       colpo: colpo,
       area: area,
       margine: 12 / _scala,
@@ -430,12 +710,205 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
 
     setState(() {
       _dati.tratti.removeAt(colpo.indiceTratto);
-      _dati.tratti.insertAll(colpo.indiceTratto, pezzi);
+      _dati.tratti.insertAll(
+        colpo.indiceTratto,
+        pezzi.map((punti) => TrattoLavagna(punti: punti, tipo: tipo)),
+      );
     });
     await _salva();
   }
 
+  Future<void> _gestisciToccoTesto(Offset locale, Size area) async {
+    final esistente = _testoSottoIlDito(locale, area);
+    if (esistente != null) {
+      await _modificaTesto(esistente);
+      return;
+    }
+
+    final scritto = await _chiediTesto();
+    if (scritto == null || !mounted) return;
+
+    final posizione = _puntoDaTocco(locale, area);
+    setState(() {
+      _dati.testi.add(
+        TestoLavagna(testo: scritto, x: posizione.x, y: posizione.y),
+      );
+    });
+    await _salva();
+  }
+
+  Future<String?> _chiediTesto({String iniziale = ''}) async {
+    final controller = TextEditingController(text: iniziale);
+    final scritto = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: Text(iniziale.isEmpty ? 'Nuovo testo' : 'Modifica testo'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            minLines: 1,
+            maxLines: 4,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              labelText: 'Testo',
+              hintText: 'Esempio: cucina',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Annulla'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, controller.text.trim()),
+              child: const Text('Salva'),
+            ),
+          ],
+        );
+      },
+    );
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      controller.dispose();
+    });
+
+    if (scritto == null || scritto.isEmpty) return null;
+    return scritto;
+  }
+
+  Future<void> _modificaTesto(TestoLavagna testo) async {
+    final controller = TextEditingController(text: testo.testo);
+    final azione = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Modifica testo'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            minLines: 1,
+            maxLines: 4,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(labelText: 'Testo'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, 'elimina'),
+              child: const Text('Elimina'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, 'annulla'),
+              child: const Text('Annulla'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, 'salva'),
+              child: const Text('Salva'),
+            ),
+          ],
+        );
+      },
+    );
+
+    final scritto = controller.text.trim();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      controller.dispose();
+    });
+
+    if (azione == 'elimina') {
+      setState(() => _dati.testi.remove(testo));
+      await _salva();
+    } else if (azione == 'salva' && scritto.isNotEmpty) {
+      setState(() => testo.testo = scritto);
+      await _salva();
+    }
+  }
+
+  Future<void> _cancellaTesto(TestoLavagna testo) async {
+    final conferma = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Cancella testo'),
+          content: const Text('Vuoi cancellare questo testo?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('No'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Sì'),
+            ),
+          ],
+        );
+      },
+    );
+    if (conferma != true || !mounted) return;
+
+    setState(() => _dati.testi.remove(testo));
+    await _salva();
+  }
+
+  int? _aperturaSottoIlDito(Offset locale, Size area) {
+    final tela = _schermoATela(locale);
+    int? trovata;
+    var migliore = double.infinity;
+
+    for (var i = 0; i < _dati.aperture.length; i++) {
+      final apertura = _dati.aperture[i];
+      final inizio = Offset(apertura.x1 * area.width, apertura.y1 * area.height);
+      final fine = Offset(apertura.x2 * area.width, apertura.y2 * area.height);
+      final proiezione = proiettaSuSegmento(tela, inizio, fine);
+      final soglia = apertura.spessore / 2 + 12 / _scala;
+      if (proiezione.distanza > soglia) continue;
+      if (proiezione.distanza < migliore) {
+        migliore = proiezione.distanza;
+        trovata = i;
+      }
+    }
+    return trovata;
+  }
+
+  Future<void> _cancellaApertura(int indice) async {
+    final sigla = siglaApertura(_dati.aperture, indice);
+    final conferma = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Cancella apertura'),
+          content: Text('Vuoi cancellare $sigla?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('No'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Sì'),
+            ),
+          ],
+        );
+      },
+    );
+    if (conferma != true || !mounted) return;
+    setState(() => _dati.aperture.removeAt(indice));
+    await _salva();
+  }
+
   Future<void> _cancellaLinea(Offset locale, Size area) async {
+    final testo = _testoSottoIlDito(locale, area);
+    if (testo != null) {
+      await _cancellaTesto(testo);
+      return;
+    }
+
+    final apertura = _aperturaSottoIlDito(locale, area);
+    if (apertura != null) {
+      await _cancellaApertura(apertura);
+      return;
+    }
+
     final colpo = _lineaSottoIlDito(locale, area);
     if (colpo == null) return;
 
@@ -443,8 +916,8 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          title: const Text('Cancella linea'),
-          content: const Text('Vuoi cancellare questa linea?'),
+          title: const Text('Cancella tratto'),
+          content: const Text('Vuoi cancellare questo tratto?'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -558,14 +1031,22 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     setState(() {
       if (_modo == ModoLavagna.misura && _primoPuntoMisura != null) {
         _primoPuntoMisura = null;
+      } else if (_modo == ModoLavagna.apertura && _primoColpoApertura != null) {
+        _primoColpoApertura = null;
+      } else if (_modo == ModoLavagna.apertura && _dati.aperture.isNotEmpty) {
+        _dati.aperture.removeLast();
       } else if (_modo == ModoLavagna.verifica && _puntoVerifica != null) {
         _puntoVerifica = null;
       } else if (_modo == ModoLavagna.punto && _dati.punti.isNotEmpty) {
         _dati.punti.removeLast();
+      } else if (_modo == ModoLavagna.testo && _dati.testi.isNotEmpty) {
+        _dati.testi.removeLast();
       } else if (_dati.tratti.isNotEmpty) {
         _dati.tratti.removeLast();
       } else if (_dati.punti.isNotEmpty) {
         _dati.punti.removeLast();
+      } else if (_dati.testi.isNotEmpty) {
+        _dati.testi.removeLast();
       } else if (_dati.misure.isNotEmpty) {
         _dati.misure.removeLast();
       }
@@ -580,7 +1061,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
         return AlertDialog(
           title: const Text('Cancella disegno'),
           content: const Text(
-            'Vuoi cancellare disegno, punti e tabella di questa lavagna?',
+            'Vuoi cancellare disegno, punti, testi, aperture e tabella di questa lavagna?',
           ),
           actions: [
             TextButton(
@@ -601,9 +1082,12 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
       _archivio.schedaAttiva.dati = _dati;
       _trattoInCorso.clear();
       _primoPuntoMisura = null;
+      _primoColpoApertura = null;
       _puntoVerifica = null;
+      _schedaMisure = false;
       _scala = 1;
       _spostamento = Offset.zero;
+      _lasciaTesto();
     });
     await _salva();
   }
@@ -630,8 +1114,12 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     setState(() {
       _modo = modo;
       _annullaDisegnoInCorso();
+      _lasciaTesto();
       if (modo != ModoLavagna.misura) {
         _primoPuntoMisura = null;
+      }
+      if (modo != ModoLavagna.apertura) {
+        _primoColpoApertura = null;
       }
       if (modo != ModoLavagna.verifica) {
         _puntoVerifica = null;
@@ -669,6 +1157,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     _dita[evento.pointer] = evento.localPosition;
     if (_dita.length == 2) {
       _annullaDisegnoInCorso();
+      _lasciaTesto();
       _iniziaPizzico();
       setState(() {});
       return;
@@ -676,7 +1165,21 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     if (_dita.length != 1) return;
 
     _inizioTocco = evento.localPosition;
-    if (_modo == ModoLavagna.disegna) {
+    if (_modo == ModoLavagna.testo) {
+      final testo = _testoSottoIlDito(evento.localPosition, _areaTela);
+      if (testo != null) {
+        final tela = _schermoATela(evento.localPosition);
+        _testoPreso = testo;
+        _scartoTesto = Offset(
+          tela.dx - testo.x * _areaTela.width,
+          tela.dy - testo.y * _areaTela.height,
+        );
+        _testoSpostato = false;
+        setState(() {});
+      }
+      return;
+    }
+    if (_modoDisegno) {
       final magnete = _puntoMagnetico(evento.localPosition);
       final punto = magnete.punto;
       setState(() {
@@ -701,12 +1204,20 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
 
     if (_pizzicoAttivo) return;
 
-    if (_modo == ModoLavagna.disegna && _trattoInCorso.length == 2) {
-      final magnete = _puntoMagnetico(evento.localPosition);
+    if (_modoDisegno && _trattoInCorso.length == 2) {
+      final fine = _fineLinea(evento.localPosition);
       setState(() {
-        _aggancioFine = magnete.aggancio;
-        _trattoInCorso[1] = magnete.punto;
+        _aggancioFine = fine.aggancio;
+        _trattoInCorso[1] = fine.punto;
       });
+      return;
+    }
+
+    if (_modo == ModoLavagna.testo && _testoPreso != null) {
+      if (_inizioTocco != null &&
+          (evento.localPosition - _inizioTocco!).distance > 12) {
+        _spostaTestoPreso(evento.localPosition, _areaTela);
+      }
       return;
     }
 
@@ -730,6 +1241,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     if (_dita.length == 1) {
       // Dopo lo zoom resta un dito: non iniziare un disegno per sbaglio.
       _annullaDisegnoInCorso();
+      _lasciaTesto();
       setState(() {});
       return;
     }
@@ -739,11 +1251,32 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
 
     if (eraPizzico) {
       _annullaDisegnoInCorso();
+      _lasciaTesto();
       setState(() {});
       return;
     }
 
-    if (_modo == ModoLavagna.disegna) {
+    if (_modo == ModoLavagna.testo) {
+      final testo = _testoPreso;
+      final spostato = _testoSpostato;
+      _lasciaTesto();
+      if (testo != null && spostato) {
+        setState(() {});
+        await _salva();
+        return;
+      }
+      if (!unSoloDito || _inizioTocco == null) return;
+      if ((posizione - _inizioTocco!).distance > 12) return;
+      await _gestisciToccoTesto(posizione, _areaTela);
+      return;
+    }
+
+    if (_modoDisegno) {
+      if (_trattoInCorso.length == 2) {
+        final fine = _fineLinea(posizione);
+        _trattoInCorso[1] = fine.punto;
+        _aggancioFine = fine.aggancio;
+      }
       await _finisciLinea();
       return;
     }
@@ -825,7 +1358,9 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     );
 
     setState(() {
-      _dati.tratti.add([partenza, arrivo]);
+      _dati.tratti.add(
+        TrattoLavagna(punti: [partenza, arrivo], tipo: _tipoDisegno),
+      );
       _creaVerticeDiContatto(partenza);
       _creaVerticeDiContatto(arrivo);
       _trattoInCorso.clear();
@@ -848,12 +1383,44 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     }
   }
 
+  bool get _modoDisegno =>
+      _modo == ModoLavagna.disegna ||
+      _modo == ModoLavagna.muroEsterno ||
+      _modo == ModoLavagna.muroInterno;
+
+  TipoTratto get _tipoDisegno {
+    switch (_modo) {
+      case ModoLavagna.muroEsterno:
+        return TipoTratto.muroEsterno;
+      case ModoLavagna.muroInterno:
+        return TipoTratto.muroInterno;
+      default:
+        return TipoTratto.linea;
+    }
+  }
+
   String get _aiuto {
     switch (_modo) {
       case ModoLavagna.disegna:
-        return 'Trascina una linea dritta. Vicino a un vertice o a una linea si aggancia.';
+        final aggancio = _osnap
+            ? ' Vicino a un vertice o a una linea si aggancia.'
+            : ' OSNAP spento: la linea non si aggancia.';
+        if (_ortho) {
+          return 'ORTHO attivo: la linea resta orizzontale o verticale.$aggancio';
+        }
+        return 'Trascina una linea dritta.$aggancio';
+      case ModoLavagna.muroEsterno:
+        return 'Trascina il muro esterno, quello più largo.';
+      case ModoLavagna.muroInterno:
+        return 'Trascina il muro interno, quello più stretto.';
       case ModoLavagna.punto:
         return 'Tocca per mettere un punto. Tocca un punto per cambiarlo.';
+      case ModoLavagna.testo:
+        return 'Tocca per scrivere. Tocca un testo per modificarlo. Trascinalo per spostarlo.';
+      case ModoLavagna.apertura:
+        return _primoColpoApertura == null
+            ? 'Tocca il muro in un punto, poi nell\'altro.'
+            : 'Ora tocca il secondo punto sullo stesso muro.';
       case ModoLavagna.misura:
         return _primoPuntoMisura == null
             ? 'Tocca il primo punto, poi il secondo.'
@@ -861,7 +1428,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
       case ModoLavagna.seziona:
         return 'Tocca una linea per dividerla in due pezzi.';
       case ModoLavagna.cancella:
-        return 'Tocca una linea per cancellarla.';
+        return 'Tocca una linea, un testo o un\'apertura per cancellarla.';
       case ModoLavagna.sposta:
         return 'Trascina con un dito per spostare la lavagna.';
       case ModoLavagna.verifica:
@@ -871,8 +1438,121 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
         if (_puntiCollegati.isEmpty) {
           return 'Da questo punto non ci sono distanze scritte.';
         }
-        return 'In verde i punti con distanza già scritta da questo punto.';
+        return 'In verde i punti con distanza già scritta. Sotto c\'è il riepilogo.';
     }
+  }
+
+  Widget _schede() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: _bottoneScheda(
+              chiave: const ValueKey('scheda-disegno'),
+              testo: 'Disegno',
+              attiva: !_schedaMisure,
+              onPressed: () => setState(() => _schedaMisure = false),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: _bottoneScheda(
+              chiave: const ValueKey('scheda-misure'),
+              testo: 'Misure',
+              attiva: _schedaMisure,
+              onPressed: () => setState(() => _schedaMisure = true),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bottoneScheda({
+    required Key chiave,
+    required String testo,
+    required bool attiva,
+    required VoidCallback onPressed,
+  }) {
+    return FilledButton(
+      key: chiave,
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(
+        backgroundColor: attiva
+            ? const Color(0xFF0066CC)
+            : const Color(0xFFD6E4F5),
+        foregroundColor: attiva ? Colors.white : const Color(0xFF003366),
+        minimumSize: const Size(0, 42),
+      ),
+      child: Text(testo),
+    );
+  }
+
+  /// Piccolo riepilogo delle misure del punto scelto in verifica.
+  Widget _popupVerifica() {
+    final punto = _puntoVerifica;
+    if (punto == null) return const SizedBox.shrink();
+
+    final misure = _misureVerifica;
+    return Positioned(
+      left: 16,
+      right: 16,
+      bottom: 12,
+      child: Material(
+        elevation: 4,
+        borderRadius: BorderRadius.circular(10),
+        color: Colors.white,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 4, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Misure dal punto $punto',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF0066CC),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Chiudi riepilogo',
+                    onPressed: () => setState(() => _puntoVerifica = null),
+                    icon: const Icon(Icons.close, size: 18),
+                  ),
+                ],
+              ),
+              if (misure.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(right: 8, bottom: 4),
+                  child: Text('Nessuna distanza scritta da questo punto.'),
+                )
+              else
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 120),
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final misura in misure)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4, right: 8),
+                          child: Text(
+                            '${misura.punto} → ${misura.altroPunto}: ${misura.distanza} m',
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -921,30 +1601,36 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
           : SafeArea(
               child: Column(
                 children: [
-                  _barraStrumenti(),
-                  if (!tastieraAperta)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-                      child: Text(
-                        _aiuto,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Color(0xFF003366),
-                          fontWeight: FontWeight.w600,
+                  _schede(),
+                  if (_schedaMisure)
+                    Expanded(
+                      key: ValueKey('tabella-${_archivio.attiva}'),
+                      child: _tabella(),
+                    )
+                  else ...[
+                    _barraStrumenti(),
+                    if (!tastieraAperta)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                        child: Text(
+                          _aiuto,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Color(0xFF003366),
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                    ),
-                  if (!tastieraAperta)
                     Expanded(
                       key: const ValueKey('tela-lavagna'),
-                      flex: 3,
-                      child: _tela(),
+                      child: Stack(
+                        children: [
+                          _tela(),
+                          if (_modo == ModoLavagna.verifica) _popupVerifica(),
+                        ],
+                      ),
                     ),
-                  Expanded(
-                    key: ValueKey('tabella-${_archivio.attiva}'),
-                    flex: 2,
-                    child: _tabella(),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -956,53 +1642,128 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
       child: Column(
         children: [
-          Row(
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              _bottoneModo('Disegna', ModoLavagna.disegna),
-              const SizedBox(width: 4),
-              _bottoneModo('Punto', ModoLavagna.punto),
-              const SizedBox(width: 4),
-              _bottoneModo('Misura', ModoLavagna.misura),
-              const Spacer(),
-              TextButton(
+              _bottoneModo(
+                tooltip: 'Disegna',
+                icona: Icons.edit,
+                colore: const Color(0xFFE65100),
+                modo: ModoLavagna.disegna,
+              ),
+              _bottoneModo(
+                tooltip: 'Muro esterno',
+                icona: Icons.crop_square,
+                colore: const Color(0xFF4E342E),
+                modo: ModoLavagna.muroEsterno,
+              ),
+              _bottoneModo(
+                tooltip: 'Muro interno',
+                icona: Icons.horizontal_rule,
+                colore: const Color(0xFF546E7A),
+                modo: ModoLavagna.muroInterno,
+              ),
+              _bottoneModo(
+                tooltip: 'Punto',
+                icona: Icons.place,
+                colore: const Color(0xFF1565C0),
+                modo: ModoLavagna.punto,
+              ),
+              _bottoneModo(
+                tooltip: 'Testo',
+                icona: Icons.text_fields,
+                colore: const Color(0xFF4527A0),
+                modo: ModoLavagna.testo,
+              ),
+              _bottoneModo(
+                tooltip: 'Apertura',
+                icona: Icons.door_front_door,
+                colore: const Color(0xFFAD1457),
+                modo: ModoLavagna.apertura,
+              ),
+              _bottoneModo(
+                tooltip: 'Misura',
+                icona: Icons.straighten,
+                colore: const Color(0xFF00838F),
+                modo: ModoLavagna.misura,
+              ),
+              _bottoneModo(
+                tooltip: 'Seziona',
+                icona: Icons.content_cut,
+                colore: const Color(0xFF6A1B9A),
+                modo: ModoLavagna.seziona,
+              ),
+              _bottoneModo(
+                tooltip: 'Cancella',
+                icona: Icons.delete,
+                colore: const Color(0xFFC62828),
+                modo: ModoLavagna.cancella,
+              ),
+              _bottoneModo(
+                tooltip: 'Sposta',
+                icona: Icons.open_with,
+                colore: const Color(0xFF283593),
+                modo: ModoLavagna.sposta,
+              ),
+              _bottoneModo(
+                tooltip: 'Verifica',
+                icona: Icons.fact_check,
+                colore: const Color(0xFF2E7D32),
+                modo: ModoLavagna.verifica,
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _bottoneIcona(
+                tooltip: 'ORTHO',
+                icona: Icons.border_horizontal,
+                colore: const Color(0xFFEF6C00),
+                attivo: _ortho,
+                onPressed: () => setState(() => _ortho = !_ortho),
+              ),
+              _bottoneIcona(
+                tooltip: 'OSNAP',
+                icona: Icons.filter_center_focus,
+                colore: const Color(0xFF00695C),
+                attivo: _osnap,
+                onPressed: () => setState(() => _osnap = !_osnap),
+              ),
+              _bottoneIcona(
+                tooltip: 'Annulla',
+                icona: Icons.undo,
+                colore: const Color(0xFF5D4037),
                 onPressed: _annullaUltimo,
-                child: const Text('Annulla'),
               ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              _bottoneModo('Seziona', ModoLavagna.seziona),
-              const SizedBox(width: 4),
-              _bottoneModo('Cancella', ModoLavagna.cancella),
-              const SizedBox(width: 4),
-              _bottoneModo('Sposta', ModoLavagna.sposta),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              _bottoneModo('Verifica', ModoLavagna.verifica),
-              const SizedBox(width: 4),
-              _bottoneZoom('−', () => _cambiaZoom(0.8)),
-              _bottoneZoom('+', () => _cambiaZoom(1.25)),
-              TextButton(
+              _bottoneIcona(
+                tooltip: 'Rimpicciolisci',
+                icona: Icons.remove,
+                colore: const Color(0xFF455A64),
+                onPressed: () => _cambiaZoom(0.8),
+              ),
+              _bottoneIcona(
+                tooltip: 'Ingrandisci',
+                icona: Icons.add,
+                colore: const Color(0xFF455A64),
+                onPressed: () => _cambiaZoom(1.25),
+              ),
+              _bottoneIcona(
+                tooltip: 'Vista',
+                icona: Icons.fit_screen,
+                colore: const Color(0xFF0277BD),
                 onPressed: _ripristinaVista,
-                child: const Text('Vista'),
               ),
-              const Spacer(),
-              FilledButton(
+              _bottoneIcona(
+                tooltip: 'PDF',
+                icona: Icons.picture_as_pdf,
+                colore: const Color(0xFFB71C1C),
                 onPressed: _pronto ? _salvaPdf : null,
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF0066CC),
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  visualDensity: VisualDensity.compact,
-                  minimumSize: const Size(0, 36),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: const Text('PDF'),
               ),
             ],
           ),
@@ -1011,37 +1772,40 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     );
   }
 
-  Widget _bottoneModo(String testo, ModoLavagna modo) {
-    final attivo = _modo == modo;
-    return FilledButton(
+  Widget _bottoneModo({
+    required String tooltip,
+    required IconData icona,
+    required Color colore,
+    required ModoLavagna modo,
+  }) {
+    return _bottoneIcona(
+      tooltip: tooltip,
+      icona: icona,
+      colore: colore,
+      attivo: _modo == modo,
       onPressed: () => _cambiaModo(modo),
-      style: FilledButton.styleFrom(
-        backgroundColor: attivo ? const Color(0xFF0066CC) : Colors.white,
-        foregroundColor: attivo ? Colors.white : const Color(0xFF003366),
-        side: const BorderSide(color: Color(0xFF0066CC)),
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        visualDensity: VisualDensity.compact,
-        minimumSize: const Size(0, 36),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      ),
-      child: Text(testo),
     );
   }
 
-  Widget _bottoneZoom(String testo, VoidCallback onPressed) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 2),
-      child: OutlinedButton(
-        onPressed: onPressed,
-        style: OutlinedButton.styleFrom(
-          foregroundColor: const Color(0xFF003366),
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          visualDensity: VisualDensity.compact,
-          minimumSize: const Size(36, 36),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-        child: Text(testo),
+  Widget _bottoneIcona({
+    required String tooltip,
+    required IconData icona,
+    required Color colore,
+    required VoidCallback? onPressed,
+    bool attivo = false,
+  }) {
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      style: IconButton.styleFrom(
+        backgroundColor: attivo ? colore : colore.withValues(alpha: 0.16),
+        foregroundColor: attivo ? Colors.white : colore,
+        disabledBackgroundColor: colore.withValues(alpha: 0.08),
+        minimumSize: const Size(44, 44),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
+      icon: Icon(icona),
     );
   }
 
@@ -1071,9 +1835,13 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
                     painter: PittoreLavagna(
                       tratti: _dati.tratti,
                       punti: _dati.punti,
+                      testi: _dati.testi,
+                      aperture: _dati.aperture,
                       trattoInCorso: _trattoInCorso,
+                      tipoInCorso: _tipoDisegno,
                       scala: _scala,
                       spostamento: _spostamento,
+                      testoSelezionato: _testoPreso,
                       puntoSelezionato:
                           _primoPuntoMisura?.numero ?? _puntoVerifica,
                       puntiCollegati: _modo == ModoLavagna.verifica
@@ -1134,6 +1902,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
           ),
           const SizedBox(height: 4),
           Expanded(
+            flex: 3,
             child: _dati.misure.isEmpty
                 ? const Center(
                     child: Text(
@@ -1151,9 +1920,130 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
                     },
                   ),
           ),
+          const Divider(height: 16),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Aperture',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF0066CC),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Row(
+            children: [
+              SizedBox(width: 42, child: Text('Sigla', textAlign: TextAlign.center)),
+              Expanded(child: Text('Tipo', textAlign: TextAlign.center)),
+              Expanded(child: Text('L', textAlign: TextAlign.center)),
+              Expanded(child: Text('H', textAlign: TextAlign.center)),
+              Expanded(child: Text('Dav.', textAlign: TextAlign.center)),
+              SizedBox(width: 36),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Expanded(
+            flex: 2,
+            child: _dati.aperture.isEmpty
+                ? const Center(
+                    child: Text(
+                      'Tocca Apertura e scegli due punti sul muro.',
+                      textAlign: TextAlign.center,
+                    ),
+                  )
+                : ListView.builder(
+                    itemCount: _dati.aperture.length,
+                    itemBuilder: (context, indice) {
+                      return KeyedSubtree(
+                        key: ObjectKey(_dati.aperture[indice]),
+                        child: _rigaApertura(indice),
+                      );
+                    },
+                  ),
+          ),
         ],
       ),
     );
+  }
+
+  Widget _rigaApertura(int indice) {
+    final apertura = _dati.aperture[indice];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 42,
+            child: Text(
+              siglaApertura(_dati.aperture, indice),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+          Expanded(
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: apertura.tipo,
+                isExpanded: true,
+                items: const [
+                  DropdownMenuItem(value: 'F', child: Text('F')),
+                  DropdownMenuItem(value: 'PF', child: Text('PF')),
+                  DropdownMenuItem(value: 'P', child: Text('P')),
+                ],
+                onChanged: (scelta) {
+                  if (scelta == null) return;
+                  setState(() => apertura.tipo = scelta);
+                  _salva();
+                },
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: CampoGialloLavagna(
+              valore: apertura.larghezza,
+              distanza: true,
+              onChanged: (valore) {
+                apertura.larghezza = valore;
+                _salva();
+              },
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: CampoGialloLavagna(
+              valore: apertura.altezza,
+              distanza: true,
+              onChanged: (valore) {
+                apertura.altezza = valore;
+                _salva();
+              },
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: CampoGialloLavagna(
+              valore: apertura.davanzale,
+              distanza: true,
+              onChanged: (valore) {
+                apertura.davanzale = valore;
+                _salva();
+              },
+            ),
+          ),
+          IconButton(
+            onPressed: () => _eliminaApertura(indice),
+            icon: const Icon(Icons.close, size: 18),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _eliminaApertura(int indice) async {
+    setState(() => _dati.aperture.removeAt(indice));
+    await _salva();
   }
 
   Widget _rigaMisura(int indice) {

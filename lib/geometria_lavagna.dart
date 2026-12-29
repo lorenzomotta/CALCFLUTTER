@@ -56,7 +56,7 @@ class ColpoLinea {
 
 /// Cerca la linea più vicina al tocco.
 ColpoLinea? lineaPiuVicina({
-  required List<List<PuntoLavagna>> tratti,
+  required List<TrattoLavagna> tratti,
   required Offset tocco,
   required Size area,
   required double soglia,
@@ -65,15 +65,18 @@ ColpoLinea? lineaPiuVicina({
 
   for (var indiceTratto = 0; indiceTratto < tratti.length; indiceTratto++) {
     final tratto = tratti[indiceTratto];
-    if (tratto.length < 2) continue;
+    if (tratto.punti.length < 2) continue;
+    // Sul muro si può toccare anche il bordo, non solo il centro.
+    // Il bordo segue lo zoom, quindi la metà spessore non si divide per la scala.
+    final sogliaTratto = soglia + spessoreTratto(tratto.tipo) / 2;
 
-    for (var i = 0; i < tratto.length - 1; i++) {
+    for (var i = 0; i < tratto.punti.length - 1; i++) {
       final proiezione = proiettaSuSegmento(
         tocco,
-        puntoInPixel(tratto[i], area),
-        puntoInPixel(tratto[i + 1], area),
+        puntoInPixel(tratto.punti[i], area),
+        puntoInPixel(tratto.punti[i + 1], area),
       );
-      if (proiezione.distanza > soglia) continue;
+      if (proiezione.distanza > sogliaTratto) continue;
       if (migliore == null || proiezione.distanza < migliore.distanza) {
         migliore = ColpoLinea(
           indiceTratto: indiceTratto,
@@ -178,7 +181,7 @@ class AggancioLavagna {
 /// Il vertice vince, anche se il dito è vicino pure alla linea.
 AggancioLavagna? trovaAggancio({
   required Offset tocco,
-  required List<List<PuntoLavagna>> tratti,
+  required List<TrattoLavagna> tratti,
   required List<PuntoNumerato> punti,
   required Size area,
   required double sogliaVertice,
@@ -196,7 +199,7 @@ AggancioLavagna? trovaAggancio({
   }
 
   for (final tratto in tratti) {
-    for (final punto in tratto) {
+    for (final punto in tratto.punti) {
       consideraVertice(puntoInPixel(punto, area));
     }
   }
@@ -216,6 +219,28 @@ AggancioLavagna? trovaAggancio({
   );
   if (linea == null) return null;
   return AggancioLavagna(punto: linea.punto, tipo: TipoAggancio.linea);
+}
+
+/// Con ORTHO la linea resta orizzontale o verticale.
+/// Vince la direzione in cui il dito si è spostato di più sullo schermo.
+PuntoLavagna puntoOrtho({
+  required PuntoLavagna inizio,
+  required PuntoLavagna fine,
+  required Size area,
+}) {
+  final a = puntoInPixel(inizio, area);
+  final b = puntoInPixel(fine, area);
+  if ((b.dx - a.dx).abs() >= (b.dy - a.dy).abs()) {
+    return PuntoLavagna(x: fine.x, y: inizio.y);
+  }
+  return PuntoLavagna(x: inizio.x, y: fine.y);
+}
+
+/// Due punti sono in ortho se hanno la stessa x oppure la stessa y.
+bool sonoOrtho(PuntoLavagna a, PuntoLavagna b, Size area) {
+  final pa = puntoInPixel(a, area);
+  final pb = puntoInPixel(b, area);
+  return (pa.dx - pb.dx).abs() < 0.8 || (pa.dy - pb.dy).abs() < 0.8;
 }
 
 /// Trasforma un punto in pixel nel formato salvato della lavagna.
