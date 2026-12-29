@@ -1,0 +1,1098 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Calcolo RAI</title>
+  <style>
+    /* ===== Base (condiviso) ===== */
+    .rai2-wrap *,
+    .rai2-wrap *::before,
+    .rai2-wrap *::after {
+      box-sizing: border-box;
+    }
+
+    .rai2-wrap {
+      font-family: Arial, sans-serif;
+      font-size: 14px;
+      margin: 0;
+      max-width: 100%;
+      overflow-x: hidden;
+      color: #1a1a1a;
+    }
+
+    .rai2-wrap .locale-box {
+      border: 2px solid #0066cc;
+      border-radius: 8px;
+      padding: 0;
+      margin-bottom: 20px;
+      width: 100%;
+      max-width: 100%;
+      overflow: hidden;
+      background: #fff;
+    }
+
+    .rai2-wrap .locale-header {
+      background-color: #0066cc;
+      color: white;
+      padding: 10px;
+      border-radius: 6px 6px 0 0;
+    }
+
+    .rai2-wrap .locale-header h3 {
+      margin: 0;
+      font-size: 16px;
+    }
+
+    .rai2-wrap .immobile-form {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      align-items: center;
+      padding: 10px;
+      background-color: #fff;
+      border-bottom: 1px solid #e5e5e5;
+    }
+
+    .rai2-wrap .immobile-form > div {
+      display: flex;
+      align-items: center;
+      margin: 0;
+      padding: 0;
+    }
+
+    .rai2-wrap .label {
+      font-weight: bold;
+      margin-right: 5px;
+      text-align: right;
+      min-width: 70px;
+      color: #003366;
+    }
+
+    .rai2-wrap .input-field {
+      padding: 2px 6px;
+      border: 1px solid #ccc;
+      border-radius: 3px;
+      font-size: 14px;
+      height: 24px;
+      line-height: 24px;
+    }
+
+    .rai2-wrap .input-field.yellow {
+      background-color: yellow;
+    }
+
+    .rai2-wrap .input-field.short {
+      width: 60px;
+    }
+
+    .rai2-wrap .sup-utile {
+      font-size: 18px;
+      font-weight: bold;
+      text-align: center;
+      padding: 8px 12px;
+      border: 1px solid #ccc;
+      border-radius: 3px;
+      background-color: #f9f9f9;
+      min-width: 80px;
+    }
+
+    .rai2-wrap .riga-container {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      width: 100%;
+      flex-wrap: wrap;
+    }
+
+    .rai2-wrap .riga-container > div {
+      display: flex;
+      align-items: center;
+    }
+
+    .rai2-wrap .aperture-section {
+      padding: 10px;
+    }
+
+    .rai2-wrap .table-scroll-wrapper {
+      width: 100%;
+      overflow-x: auto;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+    }
+
+    .rai2-wrap .aperture-table {
+      border-collapse: collapse;
+      font-size: 14px;
+      table-layout: fixed;
+      width: 100%;
+      min-width: 720px;
+    }
+
+    .rai2-wrap .aperture-table th {
+      background-color: #f0f0f0;
+      border: 1px solid #ccc;
+      padding: 4px 2px;
+      text-align: center;
+      font-weight: bold;
+      font-size: 11px;
+      line-height: 1.2;
+    }
+
+    .rai2-wrap .aperture-table td {
+      border: 1px solid #ccc;
+      padding: 2px;
+      text-align: center;
+    }
+
+    .rai2-wrap .aperture-table .col-id { width: 36px; }
+    .rai2-wrap .aperture-table .col-input { width: 52px; }
+    .rai2-wrap .aperture-table .col-calc { width: 48px; }
+    .rai2-wrap .aperture-table .col-area { width: 72px; }
+
+    .rai2-wrap .aperture-table input {
+      width: 100%;
+      border: none;
+      padding: 3px;
+      text-align: center;
+      font-size: 14px;
+    }
+
+    .rai2-wrap .aperture-table input.yellow-cell {
+      background-color: yellow;
+    }
+
+    .rai2-wrap .aperture-table input.red-cell,
+    .rai2-wrap .aperture-table input.red-cell:read-only {
+      background-color: white;
+      color: black;
+      font-weight: bold;
+    }
+
+    .rai2-wrap .aperture-table input:read-only {
+      background-color: #f9f9f9;
+    }
+
+    .rai2-wrap .rai-button {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: none;
+      font-size: 24px;
+      font-weight: bold;
+      cursor: pointer;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+      padding: 0;
+      margin: 0;
+    }
+
+    .rai2-wrap .rai-button-add { background-color: #0066cc; color: white; }
+    .rai2-wrap .rai-button-duplicate { background-color: #ffcc00; color: black; }
+    .rai2-wrap .rai-button-small { width: 30px; height: 30px; font-size: 18px; }
+    .rai2-wrap .rai-button-black { background-color: #000; color: white; }
+
+    .rai2-wrap .rai-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-top: 10px;
+      width: 100%;
+    }
+
+    .rai2-wrap .rai-footer-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1 1 auto;
+      min-width: 140px;
+    }
+
+    .rai2-wrap .rai-footer-label {
+      font-weight: bold;
+      color: #003366;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    .rai2-wrap .rai-footer-value {
+      background-color: #ccff99;
+      color: black;
+      padding: 8px 12px;
+      font-weight: bold;
+      border-radius: 4px;
+      font-size: 14px;
+      min-width: 80px;
+      text-align: center;
+      flex: 1;
+    }
+
+    .rai2-wrap .rai-footer-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .rai2-wrap #specifica {
+      width: 100%;
+      max-width: 500px;
+      min-width: 0;
+    }
+
+    /* Vista mobile nascosta su desktop */
+    .rai2-wrap .rai2-mobile-only {
+      display: none;
+    }
+
+    .rai2-wrap .rai2-desktop-only {
+      display: block;
+    }
+
+    /* ===== MOBILE (spazi verticali ridotti al minimo) ===== */
+    @media (max-width: 768px) {
+      .rai2-wrap .rai2-desktop-only {
+        display: none !important;
+      }
+
+      .rai2-wrap .rai2-mobile-only {
+        display: block !important;
+      }
+
+      .rai2-wrap .locale-box {
+        margin-bottom: 0;
+        border-radius: 6px;
+      }
+
+      .rai2-wrap .locale-header {
+        padding: 6px 8px;
+      }
+
+      .rai2-wrap .locale-header h3 {
+        font-size: 14px;
+      }
+
+      .rai2-wrap .immobile-form {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 4px;
+        padding: 6px 8px;
+      }
+
+      .rai2-wrap .immobile-form > div,
+      .rai2-wrap .riga-container,
+      .rai2-wrap .riga-container > div {
+        width: 100%;
+        flex-direction: column;
+        align-items: stretch;
+        margin: 0;
+        gap: 0;
+      }
+
+      .rai2-wrap .label {
+        min-width: auto;
+        text-align: left;
+        margin: 0 0 1px;
+        font-size: 11px;
+        line-height: 1.1;
+      }
+
+      .rai2-wrap .input-field,
+      .rai2-wrap .input-field.short,
+      .rai2-wrap #specifica {
+        width: 100%;
+        max-width: 100%;
+        min-height: 34px;
+        height: 34px;
+        font-size: 16px; /* evita zoom automatico su iPhone */
+        padding: 4px 8px;
+        border-radius: 4px;
+        line-height: 1.2;
+      }
+
+      .rai2-wrap .sup-utile {
+        width: 100%;
+        min-height: 34px;
+        padding: 4px 8px;
+        font-size: 15px;
+        line-height: 26px;
+      }
+
+      .rai2-wrap .aperture-section {
+        padding: 4px 0 0;
+      }
+
+      .rai2-wrap .aperture-nav {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 0 8px 2px;
+      }
+
+      .rai2-wrap .aperture-nav-title {
+        font-weight: bold;
+        color: #003366;
+        font-size: 12px;
+      }
+
+      .rai2-wrap .aperture-counter {
+        font-size: 11px;
+        font-weight: bold;
+        color: #0066cc;
+        background: #e6f0ff;
+        padding: 2px 8px;
+        border-radius: 999px;
+      }
+
+      .rai2-wrap .aperture-dots {
+        display: flex;
+        justify-content: center;
+        gap: 5px;
+        padding: 0 8px 4px;
+        min-height: 8px;
+      }
+
+      .rai2-wrap .aperture-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #c5d0dc;
+        border: none;
+        padding: 0;
+      }
+
+      .rai2-wrap .aperture-dot.active {
+        background: #0066cc;
+        transform: scale(1.15);
+      }
+
+      .rai2-wrap .aperture-carousel {
+        display: flex;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scroll-snap-type: x mandatory;
+        -webkit-overflow-scrolling: touch;
+        scroll-behavior: smooth;
+      }
+
+      .rai2-wrap .aperture-carousel::-webkit-scrollbar {
+        display: none;
+      }
+
+      .rai2-wrap .apertura-card {
+        flex: 0 0 100%;
+        width: 100%;
+        scroll-snap-align: start;
+        scroll-snap-stop: always;
+        padding: 0 8px 2px;
+      }
+
+      .rai2-wrap .apertura-card-inner {
+        border: 1px solid #c9d6e5;
+        border-radius: 6px;
+        background: #fafcff;
+        padding: 6px 8px;
+      }
+
+      .rai2-wrap .apertura-card-title {
+        margin: 0 0 4px;
+        font-size: 13px;
+        color: #0066cc;
+        font-weight: bold;
+        line-height: 1.2;
+      }
+
+      .rai2-wrap .apertura-meta {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px;
+        margin-bottom: 4px;
+      }
+
+      .rai2-wrap .meta-box {
+        background: #f0f4f8;
+        border-radius: 4px;
+        padding: 3px 4px;
+        text-align: center;
+      }
+
+      .rai2-wrap .meta-box span {
+        display: block;
+        font-size: 9px;
+        color: #556;
+        margin-bottom: 0;
+        line-height: 1.1;
+      }
+
+      .rai2-wrap .meta-box input {
+        font-size: 13px;
+        font-weight: bold;
+        color: #003366;
+        width: 100%;
+        border: none;
+        background: transparent;
+        text-align: center;
+        padding: 0;
+        height: 18px;
+        line-height: 18px;
+      }
+
+      .rai2-wrap .field-row {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        margin-bottom: 3px;
+      }
+
+      .rai2-wrap .field-row .label {
+        font-size: 10px;
+        margin: 0;
+      }
+
+      .rai2-wrap .field-row .input-field {
+        min-height: 32px;
+        height: 32px;
+        padding: 3px 8px;
+      }
+
+      .rai2-wrap .calc-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px;
+        margin-top: 2px;
+      }
+
+      .rai2-wrap .calc-box {
+        background: #eef7e6;
+        border-radius: 4px;
+        padding: 3px 4px;
+        text-align: center;
+      }
+
+      .rai2-wrap .calc-box.area {
+        grid-column: 1 / -1;
+        background: #d9f2b8;
+      }
+
+      .rai2-wrap .calc-box span {
+        display: block;
+        font-size: 9px;
+        color: #456;
+        margin-bottom: 0;
+        line-height: 1.1;
+      }
+
+      .rai2-wrap .calc-box input {
+        width: 100%;
+        border: none;
+        background: transparent;
+        text-align: center;
+        font-size: 13px;
+        font-weight: bold;
+        padding: 0;
+        height: 18px;
+        line-height: 18px;
+      }
+
+      /* Footer sticky mobile */
+      .rai2-wrap .rai2-sticky-footer {
+        position: sticky;
+        bottom: 0;
+        z-index: 20;
+        background: #fff;
+        border-top: 1px solid #c9d6e5;
+        box-shadow: 0 -2px 10px rgba(0, 51, 102, 0.08);
+        padding: 4px 8px 6px;
+        margin-top: 4px;
+      }
+
+      .rai2-wrap .rai2-sticky-footer .footer-totals {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 4px;
+        margin-bottom: 4px;
+      }
+
+      .rai2-wrap .rai2-sticky-footer .rai-footer-item {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 1px;
+        min-width: 0;
+      }
+
+      .rai2-wrap .rai2-sticky-footer .rai-footer-label {
+        font-size: 9px;
+        white-space: normal;
+        text-align: center;
+        line-height: 1.1;
+      }
+
+      .rai2-wrap .rai2-sticky-footer .rai-footer-value {
+        padding: 3px 2px;
+        font-size: 12px;
+        min-width: 0;
+        flex: none;
+        border-radius: 3px;
+      }
+
+      .rai2-wrap .rai2-sticky-footer .verifica-rapporto {
+        grid-column: 1 / -1;
+        font-weight: bold;
+        color: #cc0000;
+        font-size: 11px;
+        text-align: center;
+        min-height: 0;
+        line-height: 1.2;
+      }
+
+      .rai2-wrap .rai2-sticky-footer .verifica-rapporto:empty {
+        display: none;
+      }
+
+      .rai2-wrap .rai2-sticky-footer .rai-footer-actions {
+        justify-content: center;
+        gap: 12px;
+        width: 100%;
+      }
+
+      .rai2-wrap .rai2-sticky-footer .rai-button {
+        width: 36px;
+        height: 36px;
+        font-size: 18px;
+      }
+    }
+  </style>
+</head>
+<body>
+<div class="rai2-wrap">
+  <div class="locale-box">
+    <div class="locale-header">
+      <h3>LOCALE 1</h3>
+    </div>
+
+    <div class="immobile-form">
+      <div><span class="label">IDLOC</span></div>
+      <div><input type="text" id="idloc" class="input-field short" readonly></div>
+
+      <div class="riga-container">
+        <div><span class="label">RAPPORTO RICHIESTO</span></div>
+        <div><input type="text" id="rapporto-richiesto" class="input-field short yellow" value="8,00" maxlength="5"></div>
+        <div><span class="label">Determinazione superficie</span></div>
+        <div><input type="text" id="specifica" class="input-field yellow" oninput="RAIaggiornaSupUtile()"></div>
+        <div><span class="label">Sup. utile</span></div>
+        <div><span id="sup-utile" class="sup-utile">0,00</span></div>
+      </div>
+    </div>
+
+    <!-- ===== DESKTOP: tabella ===== -->
+    <div class="aperture-section rai2-desktop-only">
+      <div class="table-scroll-wrapper">
+        <table class="aperture-table">
+          <thead>
+            <tr>
+              <th class="col-id">IDLOCALE</th>
+              <th class="col-id">IDAPERTURA</th>
+              <th class="col-input">LARGHEZZA</th>
+              <th class="col-input">ALTEZZA</th>
+              <th class="col-input">HDAVANZALE</th>
+              <th class="col-input">IMPOSTA</th>
+              <th class="col-input">SPORGENZA</th>
+              <th class="col-calc">H TOT</th>
+              <th class="col-calc">L/2</th>
+              <th class="col-calc">1/3</th>
+              <th class="col-calc">Intero</th>
+              <th class="col-area">AREA FINESTRATA</th>
+            </tr>
+          </thead>
+          <tbody id="aperture-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="rai-footer">
+        <button type="button" onclick="RAIaggiungiNuovaApertura()" class="rai-button rai-button-small rai-button-add">+</button>
+        <div class="rai-footer-item">
+          <span class="rai-footer-label">Superficie Locale:</span>
+          <span id="superficie-locale" class="rai-footer-value">0,00</span>
+        </div>
+        <div class="rai-footer-item">
+          <span class="rai-footer-label">AREA FINESTRATA TOTALE:</span>
+          <span id="totale-area-finestrata" class="rai-footer-value">0,00</span>
+        </div>
+        <div class="rai-footer-item">
+          <span class="rai-footer-label">RAPPORTO:</span>
+          <span id="rapporto" class="rai-footer-value">0,00</span>
+        </div>
+        <div class="rai-footer-actions">
+          <span id="verifica-rapporto" style="font-weight: bold; color: #003366; font-size: 14px;"></span>
+          <button type="button" onclick="RAIeliminaAperturaSelezionata()" class="rai-button rai-button-small rai-button-black">×</button>
+          <button type="button" onclick="RAIduplicaAperturaSelezionata()" class="rai-button rai-button-small rai-button-duplicate">D</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== MOBILE: carosello + footer fisso ===== -->
+    <div class="aperture-section rai2-mobile-only">
+      <div class="aperture-nav">
+        <span class="aperture-nav-title">Aperture</span>
+        <span id="aperture-counter" class="aperture-counter">1 / 1</span>
+      </div>
+      <div id="aperture-dots" class="aperture-dots"></div>
+      <div id="aperture-carousel" class="aperture-carousel"></div>
+
+      <div class="rai2-sticky-footer">
+        <div class="footer-totals">
+          <div class="rai-footer-item">
+            <span class="rai-footer-label">Superficie Locale</span>
+            <span id="superficie-locale-m" class="rai-footer-value">0,00</span>
+          </div>
+          <div class="rai-footer-item">
+            <span class="rai-footer-label">Area finestrata tot.</span>
+            <span id="totale-area-finestrata-m" class="rai-footer-value">0,00</span>
+          </div>
+          <div class="rai-footer-item">
+            <span class="rai-footer-label">Rapporto</span>
+            <span id="rapporto-m" class="rai-footer-value">0,00</span>
+          </div>
+          <div id="verifica-rapporto-m" class="verifica-rapporto"></div>
+        </div>
+        <div class="rai-footer-actions">
+          <button type="button" onclick="RAIaggiungiNuovaApertura()" class="rai-button rai-button-add">+</button>
+          <button type="button" onclick="RAIeliminaAperturaSelezionata()" class="rai-button rai-button-black">×</button>
+          <button type="button" onclick="RAIduplicaAperturaSelezionata()" class="rai-button rai-button-duplicate">D</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var idlocCounter = 1;
+  var aperturaCounter = 0;
+  var currentIndex = 0;
+  var selectedDesktopId = null;
+  var apertureData = [];
+
+  var tbody = document.getElementById('aperture-tbody');
+  var carousel = document.getElementById('aperture-carousel');
+  var counterEl = document.getElementById('aperture-counter');
+  var dotsEl = document.getElementById('aperture-dots');
+
+  document.getElementById('idloc').value = idlocCounter;
+
+  function isMobile() {
+    return window.matchMedia('(max-width: 768px)').matches;
+  }
+
+  function parseIT(value) {
+    if (typeof value === 'string') return parseFloat(value.replace(',', '.')) || 0;
+    return parseFloat(value) || 0;
+  }
+
+  function formatIT(num, decimals) {
+    if (decimals === undefined) decimals = 2;
+    return num.toFixed(decimals).replace('.', ',');
+  }
+
+  function emptyApertura() {
+    return {
+      id: ++aperturaCounter,
+      larghezza: '',
+      altezza: '',
+      hdavanzale: '',
+      imposta: '0,20',
+      sporgenza: '',
+      htot: '0,00',
+      l2: '0,000',
+      terzo: '0,000',
+      intero: '0,00',
+      area: '0,00'
+    };
+  }
+
+  function calcOne(item) {
+    var larghezza = parseIT(item.larghezza) || 0;
+    var altezza = parseIT(item.altezza) || 0;
+    var hdavanzale = parseIT(item.hdavanzale) || 0;
+    var imposta = parseIT(item.imposta) || 0;
+    var sporgenza = parseIT(item.sporgenza) || 0;
+
+    var htot = altezza + hdavanzale + imposta;
+    var l2 = larghezza / 2;
+    var intero = 0;
+    var unterzo = altezza / 3;
+
+    if (hdavanzale > 0) {
+      if (hdavanzale <= 0.6) intero = altezza - (unterzo + 0.6);
+      else intero = altezza - unterzo;
+    } else {
+      intero = (altezza - 0.6) - unterzo;
+    }
+
+    if (sporgenza >= 1.21) {
+      unterzo = (sporgenza / 2) - imposta;
+      if (unterzo > altezza) unterzo = altezza;
+    } else {
+      unterzo = 0;
+    }
+
+    if (hdavanzale > 0) {
+      if (hdavanzale <= 0.6) intero = altezza - (unterzo + 0.6);
+      else intero = altezza - unterzo;
+    } else {
+      intero = (altezza - 0.6) - unterzo;
+    }
+
+    if (intero < 0) {
+      unterzo = unterzo + intero;
+      intero = 0;
+    }
+
+    var area = larghezza > 0 ? larghezza * (intero + (unterzo / 3)) : 0;
+
+    item.htot = formatIT(htot);
+    item.l2 = formatIT(l2, 3);
+    item.terzo = formatIT(unterzo, 3);
+    item.intero = formatIT(intero);
+    item.area = formatIT(area);
+  }
+
+  function calcAll() {
+    apertureData.forEach(calcOne);
+    updateTotals();
+  }
+
+  function updateTotals() {
+    var totale = 0;
+    apertureData.forEach(function (item) {
+      totale += parseIT(item.area);
+    });
+
+    var totaleTxt = formatIT(totale);
+    setTextBoth('totale-area-finestrata', 'totale-area-finestrata-m', totaleTxt);
+
+    var superficieLocale = parseIT(document.getElementById('superficie-locale').textContent);
+    var rapportoRichiesto = parseIT(document.getElementById('rapporto-richiesto').value);
+    var rapporto = totale > 0 ? superficieLocale / totale : 0;
+    var rapportoTxt = rapporto.toFixed(2).replace('.', ',');
+
+    setTextBoth('rapporto', 'rapporto-m', rapportoTxt);
+
+    var ok = !(rapporto > rapportoRichiesto);
+    styleRapporto('rapporto', ok);
+    styleRapporto('rapporto-m', ok);
+    setTextBoth('verifica-rapporto', 'verifica-rapporto-m', ok ? '' : 'NON VERIFICATO');
+  }
+
+  function setTextBoth(idA, idB, text) {
+    var a = document.getElementById(idA);
+    var b = document.getElementById(idB);
+    if (a) a.textContent = text;
+    if (b) b.textContent = text;
+  }
+
+  function styleRapporto(id, ok) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    if (ok) {
+      el.style.backgroundColor = '#ccff99';
+      el.style.color = 'black';
+    } else {
+      el.style.backgroundColor = '#ff6666';
+      el.style.color = 'white';
+    }
+  }
+
+  function readInputsFromDOM() {
+    if (isMobile()) {
+      var cards = carousel.querySelectorAll('.apertura-card');
+      cards.forEach(function (card, index) {
+        if (!apertureData[index]) return;
+        apertureData[index].larghezza = card.querySelector('.larghezza').value;
+        apertureData[index].altezza = card.querySelector('.altezza').value;
+        apertureData[index].hdavanzale = card.querySelector('.hdavanzale').value;
+        apertureData[index].imposta = card.querySelector('.imposta').value;
+        apertureData[index].sporgenza = card.querySelector('.sporgenza').value;
+      });
+    } else {
+      var rows = tbody.querySelectorAll('tr');
+      rows.forEach(function (row, index) {
+        if (!apertureData[index]) return;
+        apertureData[index].larghezza = row.querySelector('.larghezza').value;
+        apertureData[index].altezza = row.querySelector('.altezza').value;
+        apertureData[index].hdavanzale = row.querySelector('.hdavanzale').value;
+        apertureData[index].imposta = row.querySelector('.imposta').value;
+        apertureData[index].sporgenza = row.querySelector('.sporgenza').value;
+      });
+    }
+  }
+
+  function onFieldInput() {
+    readInputsFromDOM();
+    calcAll();
+    syncCalculatedFields();
+  }
+
+  function syncCalculatedFields() {
+    var rows = tbody.querySelectorAll('tr');
+    rows.forEach(function (row, index) {
+      var item = apertureData[index];
+      if (!item) return;
+      row.querySelector('.htot').value = item.htot;
+      row.querySelector('.l2').value = item.l2;
+      row.querySelector('.terzo').value = item.terzo;
+      row.querySelector('.intero').value = item.intero;
+      row.querySelector('.area-finestrata').value = item.area;
+    });
+
+    var cards = carousel.querySelectorAll('.apertura-card');
+    cards.forEach(function (card, index) {
+      var item = apertureData[index];
+      if (!item) return;
+      card.querySelector('.htot').value = item.htot;
+      card.querySelector('.l2').value = item.l2;
+      card.querySelector('.terzo').value = item.terzo;
+      card.querySelector('.intero').value = item.intero;
+      card.querySelector('.area-finestrata').value = item.area;
+    });
+  }
+
+  function renderAll(keepIndex) {
+    var idlocale = document.getElementById('idloc').value || '1';
+    tbody.innerHTML = '';
+    carousel.innerHTML = '';
+
+    apertureData.forEach(function (item, index) {
+      var num = index + 1;
+
+      // Desktop row
+      var tr = document.createElement('tr');
+      tr.id = 'row-' + item.id;
+      tr.setAttribute('data-apertura-id', String(num));
+      if (selectedDesktopId === item.id) tr.style.backgroundColor = '#e6f3ff';
+      tr.innerHTML =
+        '<td><input type="text" class="idlocale-cell" value="' + idlocale + '" readonly></td>' +
+        '<td><input type="text" class="idapertura-cell" value="' + num + '" readonly></td>' +
+        '<td><input type="text" class="yellow-cell larghezza" value="' + item.larghezza + '"></td>' +
+        '<td><input type="text" class="yellow-cell altezza" value="' + item.altezza + '"></td>' +
+        '<td><input type="text" class="yellow-cell hdavanzale" value="' + item.hdavanzale + '"></td>' +
+        '<td><input type="text" class="yellow-cell imposta" value="' + item.imposta + '"></td>' +
+        '<td><input type="text" class="yellow-cell sporgenza" value="' + item.sporgenza + '"></td>' +
+        '<td><input type="text" class="yellow-cell htot" value="' + item.htot + '" readonly></td>' +
+        '<td><input type="text" class="yellow-cell l2" value="' + item.l2 + '" readonly></td>' +
+        '<td><input type="text" class="yellow-cell terzo" value="' + item.terzo + '" readonly></td>' +
+        '<td><input type="text" class="yellow-cell intero" value="' + item.intero + '" readonly></td>' +
+        '<td><input type="text" class="red-cell area-finestrata" value="' + item.area + '" readonly></td>';
+
+      tr.querySelectorAll('.larghezza, .altezza, .hdavanzale, .imposta, .sporgenza').forEach(function (input) {
+        input.addEventListener('input', onFieldInput);
+        input.addEventListener('click', function () {
+          selectedDesktopId = item.id;
+          tbody.querySelectorAll('tr').forEach(function (r) { r.style.backgroundColor = ''; });
+          tr.style.backgroundColor = '#e6f3ff';
+        });
+      });
+      tbody.appendChild(tr);
+
+      // Mobile card
+      var card = document.createElement('article');
+      card.className = 'apertura-card';
+      card.setAttribute('data-row-id', String(item.id));
+      card.innerHTML =
+        '<div class="apertura-card-inner">' +
+          '<h4 class="apertura-card-title">Apertura ' + num + '</h4>' +
+          '<div class="apertura-meta">' +
+            '<div class="meta-box"><span>ID Locale</span><input type="text" class="idlocale-cell" value="' + idlocale + '" readonly></div>' +
+            '<div class="meta-box"><span>ID Apertura</span><input type="text" class="idapertura-cell" value="' + num + '" readonly></div>' +
+          '</div>' +
+          '<div class="field-row"><label class="label">Larghezza</label><input type="text" class="input-field yellow larghezza" value="' + item.larghezza + '" inputmode="decimal"></div>' +
+          '<div class="field-row"><label class="label">Altezza</label><input type="text" class="input-field yellow altezza" value="' + item.altezza + '" inputmode="decimal"></div>' +
+          '<div class="field-row"><label class="label">Hdavanzale</label><input type="text" class="input-field yellow hdavanzale" value="' + item.hdavanzale + '" inputmode="decimal"></div>' +
+          '<div class="field-row"><label class="label">Imposta</label><input type="text" class="input-field yellow imposta" value="' + item.imposta + '" inputmode="decimal"></div>' +
+          '<div class="field-row"><label class="label">Sporgenza</label><input type="text" class="input-field yellow sporgenza" value="' + item.sporgenza + '" inputmode="decimal"></div>' +
+          '<div class="calc-grid">' +
+            '<div class="calc-box"><span>H TOT</span><input type="text" class="htot" value="' + item.htot + '" readonly></div>' +
+            '<div class="calc-box"><span>L/2</span><input type="text" class="l2" value="' + item.l2 + '" readonly></div>' +
+            '<div class="calc-box"><span>1/3</span><input type="text" class="terzo" value="' + item.terzo + '" readonly></div>' +
+            '<div class="calc-box"><span>Intero</span><input type="text" class="intero" value="' + item.intero + '" readonly></div>' +
+            '<div class="calc-box area"><span>Area finestrata</span><input type="text" class="area-finestrata" value="' + item.area + '" readonly></div>' +
+          '</div>' +
+        '</div>';
+
+      card.querySelectorAll('.larghezza, .altezza, .hdavanzale, .imposta, .sporgenza').forEach(function (input) {
+        input.addEventListener('input', onFieldInput);
+        input.addEventListener('focus', function () {
+          currentIndex = index;
+          updateMobileNav();
+        });
+      });
+      carousel.appendChild(card);
+    });
+
+    updateMobileNav();
+    if (keepIndex !== undefined) {
+      requestAnimationFrame(function () {
+        goToCard(keepIndex, false);
+      });
+    }
+  }
+
+  function updateMobileNav() {
+    var total = apertureData.length || 1;
+    var shown = Math.min(currentIndex + 1, total);
+    counterEl.textContent = shown + ' / ' + total;
+    dotsEl.innerHTML = '';
+    apertureData.forEach(function (_item, i) {
+      var dot = document.createElement('button');
+      dot.type = 'button';
+      dot.className = 'aperture-dot' + (i === currentIndex ? ' active' : '');
+      dot.addEventListener('click', function () { goToCard(i, true); });
+      dotsEl.appendChild(dot);
+    });
+  }
+
+  function goToCard(index, smooth) {
+    if (!apertureData.length) return;
+    currentIndex = Math.max(0, Math.min(index, apertureData.length - 1));
+    var width = carousel.clientWidth || 1;
+    carousel.scrollTo({ left: currentIndex * width, behavior: smooth ? 'smooth' : 'auto' });
+    updateMobileNav();
+  }
+
+  function onCarouselScroll() {
+    var width = carousel.clientWidth || 1;
+    var index = Math.round(carousel.scrollLeft / width);
+    if (index !== currentIndex && index >= 0 && index < apertureData.length) {
+      currentIndex = index;
+      updateMobileNav();
+    }
+  }
+
+  function RAIaggiornaSupUtile() {
+    var expr = document.getElementById('specifica').value;
+    var result = 0;
+    try {
+      if (expr.trim() !== '') result = eval(expr);
+    } catch (e) {
+      result = 0;
+    }
+    var formatted = result.toFixed(2).replace('.', ',');
+    document.getElementById('sup-utile').textContent = formatted;
+    setTextBoth('superficie-locale', 'superficie-locale-m', formatted);
+    updateTotals();
+  }
+
+  function RAIaggiungiNuovaApertura() {
+    readInputsFromDOM();
+    var item = emptyApertura();
+    calcOne(item);
+    apertureData.push(item);
+    selectedDesktopId = item.id;
+    currentIndex = apertureData.length - 1;
+    renderAll(currentIndex);
+    updateTotals();
+  }
+
+  function RAIeliminaAperturaSelezionata() {
+    if (!apertureData.length) return;
+    if (apertureData.length === 1) {
+      alert('Deve restare almeno un\'apertura');
+      return;
+    }
+
+    var removeIndex;
+    if (isMobile()) {
+      removeIndex = currentIndex;
+    } else {
+      removeIndex = apertureData.findIndex(function (item) { return item.id === selectedDesktopId; });
+      if (removeIndex < 0) {
+        alert('Seleziona prima un\'apertura cliccando su una riga della tabella');
+        return;
+      }
+    }
+
+    if (!confirm('Vuoi eliminare questa apertura?')) return;
+
+    readInputsFromDOM();
+    apertureData.splice(removeIndex, 1);
+    selectedDesktopId = apertureData[Math.min(removeIndex, apertureData.length - 1)].id;
+    currentIndex = Math.min(removeIndex, apertureData.length - 1);
+    calcAll();
+    renderAll(currentIndex);
+  }
+
+  function RAIduplicaAperturaSelezionata() {
+    if (!apertureData.length) return;
+
+    var sourceIndex;
+    if (isMobile()) {
+      sourceIndex = currentIndex;
+    } else {
+      sourceIndex = apertureData.findIndex(function (item) { return item.id === selectedDesktopId; });
+      if (sourceIndex < 0) {
+        alert('Seleziona prima un\'apertura cliccando su una riga della tabella');
+        return;
+      }
+    }
+
+    readInputsFromDOM();
+    var src = apertureData[sourceIndex];
+    var copy = emptyApertura();
+    copy.larghezza = src.larghezza;
+    copy.altezza = src.altezza;
+    copy.hdavanzale = src.hdavanzale;
+    copy.imposta = src.imposta;
+    copy.sporgenza = src.sporgenza;
+    calcOne(copy);
+    apertureData.push(copy);
+    selectedDesktopId = copy.id;
+    currentIndex = apertureData.length - 1;
+    renderAll(currentIndex);
+    updateTotals();
+  }
+
+  // Compatibilità handler legacy
+  function RAIcalcolaApertura() { onFieldInput(); }
+  function RAIcalcolaRapporto() { updateTotals(); }
+  function RAIselezionaApertura() {}
+
+  document.getElementById('rapporto-richiesto').addEventListener('input', updateTotals);
+  carousel.addEventListener('scroll', onCarouselScroll, { passive: true });
+  window.addEventListener('resize', function () {
+    if (isMobile()) goToCard(currentIndex, false);
+  });
+
+  var initialized = false;
+  function initRai2() {
+    if (initialized) return;
+    initialized = true;
+    apertureData.push(emptyApertura());
+    selectedDesktopId = apertureData[0].id;
+    calcAll();
+    renderAll(0);
+  }
+
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', initRai2);
+  } else {
+    // WordPress: lo script può arrivare quando il DOM è già pronto
+    initRai2();
+  }
+
+  window.RAIaggiornaSupUtile = RAIaggiornaSupUtile;
+  window.RAIcalcolaApertura = RAIcalcolaApertura;
+  window.RAIcalcolaRapporto = RAIcalcolaRapporto;
+  window.RAIaggiungiNuovaApertura = RAIaggiungiNuovaApertura;
+  window.RAIeliminaAperturaSelezionata = RAIeliminaAperturaSelezionata;
+  window.RAIduplicaAperturaSelezionata = RAIduplicaAperturaSelezionata;
+  window.RAIselezionaApertura = RAIselezionaApertura;
+})();
+</script>
+</body>
+</html>

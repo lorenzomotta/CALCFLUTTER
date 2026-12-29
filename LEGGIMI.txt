@@ -1,0 +1,144 @@
+CALCOLATRICE FLUTTER
+===================
+
+Questa è un'app calcolatrice, simile all'immagine di riferimento.
+Si può installare sul telefono Android.
+
+DOVE TROVARE L'APK
+------------------
+Dopo la compilazione, il file da installare è:
+
+  dist\Calcolatrice.apk
+
+COME INSTALLARLO SUL TELEFONO
+-----------------------------
+1. Copia Calcolatrice.apk sul telefono (cavo USB, WhatsApp, email, Google Drive...).
+2. Sul telefono apri il file APK.
+3. Se Android lo chiede, attiva "Installa app sconosciute" per l'app che stai usando
+   (File, Chrome, Drive...).
+4. Conferma l'installazione.
+5. Troverai l'icona "Calcolatrice" tra le app.
+
+Nota: questa è una versione per uso personale. Non è pubblicata sul Play Store.
+
+WEBAPP PER IPAD
+---------------
+L'iPad non installa l'APK Android. Puoi usare la stessa app come webapp.
+
+1. Sul PC fai doppio clic su avvia-webapp.bat
+2. Lascia aperta quella finestra.
+3. iPad e PC devono essere sulla stessa rete Wi-Fi.
+4. Sull'iPad apri Safari e scrivi l'indirizzo mostrato nella finestra,
+   per esempio http://192.168.1.48:8080
+5. Per averla come icona: in Safari premi Condividi, poi Aggiungi alla schermata Home.
+
+I dati restano salvati nel browser dell'iPad.
+Se chiudi avvia-webapp.bat, la webapp non si apre più finché non la riavvii.
+
+Per ricompilare la webapp dopo una modifica: doppio clic su build-web.bat
+
+APP IPAD SENZA INTERNET
+-----------------------
+La webapp ha bisogno del Wi-Fi almeno la prima volta.
+Per usarla sull'iPad anche senza rete serve un file IPA, compilato su un Mac.
+
+Questo PC è Windows, quindi la compilazione può farla GitHub:
+il file .github/workflows/compila-ipad.yml avvia un Mac in cloud.
+
+1. Il progetto deve stare su GitHub.
+2. Su GitHub apri la scheda Actions.
+3. Scegli "Compila app iPad" e premi Run workflow.
+4. Quando finisce, scarica il file Calcolatrice-iPad.
+5. Il file scaricato non si installa da solo: l'iPad accetta solo app firmate.
+6. Sul PC Windows usa Sideloadly, con il cavo e il tuo account Apple.
+   Se l'account Apple è gratuito, l'app dura 7 giorni. Poi la reinstalli
+   con lo stesso account e lo stesso nome interno, senza cancellarla prima
+   se vuoi tenere i dati.
+
+Un repository pubblico su GitHub compila gratis.
+Un repository privato usa i minuti inclusi nel piano gratuito.
+
+COME SI USA
+-----------
+- I tasti gialli scrivono i numeri.
+- La virgola serve per i decimali, come 3,2.
+- I tasti blu fanno +  −  ×  ÷
+- Il tasto verde = calcola il risultato.
+- Nella casella bianca puoi anche scrivere un'espressione, per esempio:
+    (3,2*5,2) + 10
+  poi premi = oppure Invio.
+- Azzera: cancella tutto.
+- Annulla: cancella l'ultimo carattere.
+- % : percentuale. Esempio: 200+10% diventa 220.
+- IVA: aggiunge l'IVA al numero (di base 22%).
+  Tieni premuto IVA per scegliere aliquota e se aggiungere o scorporare.
+- CM  M+  M−  RM : memoria della calcolatrice.
+- Mostra/nascondi Nastro: apre l'elenco degli ultimi calcoli.
+  Tocca una riga del nastro per riusare quel risultato.
+- Decimali: scegli quanti numeri dopo la virgola mostrare.
+- RAI: apre il calcolo del rapporto aeroilluminante.
+  Inserisci la superficie del locale e le misure delle aperture.
+  Nelle aperture le sigle sono: L larghezza, A altezza, HD davanzale,
+  IMP imposta, SP sporgenza.
+  Toccando queste caselle compare la tastiera con i numeri.
+  Puoi aggiungere, eliminare o duplicare le aperture.
+  Scorri a destra o a sinistra per passare da un'apertura all'altra.
+- Lavagna: apre lo schizzo del locale.
+  Puoi avere più lavagne. Ognuna tiene i suoi disegni, punti e misure.
+  Tocca il nome in alto per passare da una lavagna all'altra.
+  Il tasto + crea una lavagna nuova. La matita cambia il nome.
+  Nell'elenco, Elimina questa toglie la lavagna aperta.
+  Disegna: trascina il dito. La linea viene dritta, dall'inizio alla fine.
+  Se parti o arrivi vicino a un vertice, a un punto o a una linea, si aggancia da sola.
+  Il quadratino arancione mostra il punto di aggancio.
+  Punto: tocca la lavagna per mettere un numero.
+  Tocca un punto già messo per cambiare numero o eliminarlo.
+  Misura: tocca un punto, poi un altro punto.
+  Si apre la richiesta della distanza: la scrivi a mano, in metri.
+  Punto, altro punto e distanza si compilano da soli nella tabella.
+  Seziona: tocca una linea per dividerla in due pezzi.
+  Cancella: tocca una linea per eliminare solo quella linea.
+  Sposta: trascina con un dito per muovere la lavagna.
+  Verifica: tocca un punto. Diventano verdi i punti che hanno già
+  una distanza scritta rispetto a quel punto.
+  I tasti + e - ingrandiscono o rimpiccioliscono. Vista torna alla misura normale.
+  Con due dita puoi anche fare zoom e spostare la lavagna.
+  Puoi anche premere Riga e scrivere a mano.
+  Toccando le caselle gialle compare la tastiera con i numeri.
+  Puoi aggiungere linee, punti e righe anche in un secondo momento.
+  PDF: salva un foglio A4 verticale.
+  In alto c'è la lavagna, adattata allo spazio.
+  In basso ci sono le righe delle misure.
+  Poi il telefono ti fa scegliere dove salvare o condividere il file.
+  Tutto resta salvato sul telefono.
+
+COME RICOMPILARE L'APK DOPO UNA MODIFICA
+---------------------------------------
+Fai doppio clic su build-apk.bat
+Oppure, da terminale nella cartella del progetto:
+
+  flutter build apk --release
+
+STRUTTURA SEMPLICE
+------------------
+lib/main.dart                 avvio dell'app
+lib/pagina_calcolatrice.dart  schermata e tasti
+lib/motore_calcolo.dart       calcoli ed espressioni
+lib/pulsante_calcolatrice.dart  aspetto di un tasto
+lib/colori_calcolatrice.dart    colori
+lib/pagina_rai.dart            schermata del calcolo RAI
+lib/campo_giallo_rai.dart      casella gialla e tastiera del calcolo RAI
+lib/motore_rai.dart            formule del calcolo RAI
+lib/pagina_lavagna.dart        schermata della lavagna
+lib/campo_giallo_lavagna.dart  caselle gialle della tabella lavagna
+lib/lavagna_disegno.dart       disegno di linee e punti
+lib/geometria_lavagna.dart     taglio delle linee e calcolo dello zoom
+lib/dati_lavagna.dart          salvataggio delle lavagne sul telefono
+lib/pdf_lavagna.dart           crea il PDF A4 della lavagna
+android/                      parte Android generata da Flutter
+ios/                          parte iPad generata da Flutter
+.github/workflows/compila-ipad.yml  compilazione iPad su GitHub
+dist/Calcolatrice.apk         file da installare sul telefono
+dist/web                      webapp da aprire sull'iPad
+avvia-webapp.bat              accende la webapp sul PC
+build-web.bat                 ricompila la webapp

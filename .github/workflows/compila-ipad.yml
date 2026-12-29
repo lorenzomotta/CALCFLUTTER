@@ -1,0 +1,43 @@
+# Compila l'app per iPad su un Mac di GitHub.
+# Si avvia a mano: su GitHub apri Actions, scegli questa procedura, poi Run workflow.
+# Il file prodotto non è ancora firmato: l'iPad lo installa solo dopo la firma
+# con il tuo account Apple, per esempio con Sideloadly sul PC Windows.
+
+name: Compila app iPad
+
+on:
+  workflow_dispatch:
+
+jobs:
+  ipad:
+    runs-on: macos-latest
+    steps:
+      - name: Scarica il progetto
+        uses: actions/checkout@v7
+
+      - name: Prepara Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.4"
+          channel: stable
+          cache: true
+
+      - name: Scarica le librerie
+        run: flutter pub get
+
+      - name: Compila per iPad senza firma
+        run: flutter build ios --release --no-codesign
+
+      - name: Prepara il file IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -r Calcolatrice-iPad.ipa Payload
+
+      - name: Salva il file da scaricare
+        uses: actions/upload-artifact@v7
+        with:
+          name: Calcolatrice-iPad
+          path: Calcolatrice-iPad.ipa
+          if-no-files-found: error
+          retention-days: 14
