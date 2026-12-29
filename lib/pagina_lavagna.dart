@@ -1113,6 +1113,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
   void _cambiaModo(ModoLavagna modo) {
     setState(() {
       _modo = modo;
+      _schedaMisure = false;
       _annullaDisegnoInCorso();
       _lasciaTesto();
       if (modo != ModoLavagna.misura) {
@@ -1443,6 +1444,53 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
   }
 
   Widget _schede() {
+    if (_comandiStretti) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: 'Comandi',
+              onPressed: _apriComandi,
+              style: IconButton.styleFrom(
+                backgroundColor: const Color(0xFF0066CC),
+                foregroundColor: Colors.white,
+                minimumSize: const Size(44, 44),
+              ),
+              icon: const Icon(Icons.menu),
+            ),
+            const SizedBox(width: 6),
+            _bottoneSchedaIcona(
+              chiave: const ValueKey('scheda-disegno'),
+              tooltip: 'Disegno',
+              icona: Icons.draw,
+              attiva: !_schedaMisure,
+              onPressed: () => setState(() => _schedaMisure = false),
+            ),
+            const SizedBox(width: 6),
+            _bottoneSchedaIcona(
+              chiave: const ValueKey('scheda-misure'),
+              tooltip: 'Misure',
+              icona: Icons.table_rows,
+              attiva: _schedaMisure,
+              onPressed: () => setState(() => _schedaMisure = true),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                _schedaMisure ? 'Misure' : _nomeModo,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF003366),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
       child: Row(
@@ -1466,6 +1514,28 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _bottoneSchedaIcona({
+    required Key chiave,
+    required String tooltip,
+    required IconData icona,
+    required bool attiva,
+    required VoidCallback onPressed,
+  }) {
+    return IconButton(
+      key: chiave,
+      tooltip: tooltip,
+      onPressed: onPressed,
+      style: IconButton.styleFrom(
+        backgroundColor: attiva
+            ? const Color(0xFF0066CC)
+            : const Color(0xFFD6E4F5),
+        foregroundColor: attiva ? Colors.white : const Color(0xFF003366),
+        minimumSize: const Size(44, 44),
+      ),
+      icon: Icon(icona),
     );
   }
 
@@ -1703,6 +1773,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
                         attivo: _modo == ModoLavagna.disegna,
                         onTap: () {
                           Navigator.pop(context);
+                          setState(() => _schedaMisure = false);
                           _cambiaModo(ModoLavagna.disegna);
                         },
                       ),
@@ -1897,35 +1968,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
   }
 
   Widget _barraStrumenti() {
-    if (_comandiStretti) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
-        child: Row(
-          children: [
-            IconButton(
-              tooltip: 'Comandi',
-              onPressed: _apriComandi,
-              style: IconButton.styleFrom(
-                backgroundColor: const Color(0xFF0066CC),
-                foregroundColor: Colors.white,
-                minimumSize: const Size(44, 44),
-              ),
-              icon: const Icon(Icons.menu),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                _nomeModo,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF003366),
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+    if (_comandiStretti) return const SizedBox.shrink();
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),

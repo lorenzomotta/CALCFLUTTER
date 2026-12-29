@@ -770,7 +770,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('Comandi'), findsOneWidget);
+    expect(find.byTooltip('Disegno'), findsOneWidget);
+    expect(find.byTooltip('Misure'), findsOneWidget);
     expect(find.byTooltip('Disegna'), findsNothing);
+    expect(find.text('Disegno'), findsNothing);
     expect(find.text('Disegna'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Comandi'));
@@ -783,6 +786,13 @@ void main() {
       find.text('Tocca per mettere un punto. Tocca un punto per cambiarlo.'),
       findsOneWidget,
     );
+
+    await tester.tap(find.byTooltip('Misure'));
+    await tester.pumpAndSettle();
+    expect(find.text('Misure'), findsWidgets);
+    await tester.tap(find.byTooltip('Disegno'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Comandi'), findsOneWidget);
   });
 
   testWidgets('due tocchi sul muro creano un\'apertura con la sigla', (
