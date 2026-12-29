@@ -1,0 +1,51 @@
+# Pubblica la webapp su GitHub Pages.
+# Parte da sola quando aggiorni il ramo main, oppure a mano da Actions.
+
+name: Pubblica webapp
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  pubblica:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pubblicazione.outputs.page_url }}
+    steps:
+      - name: Scarica il progetto
+        uses: actions/checkout@v7
+
+      - name: Prepara Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.4"
+          channel: stable
+          cache: true
+
+      - name: Scarica le librerie
+        run: flutter pub get
+
+      - name: Compila la webapp
+        run: flutter build web --release --base-href /CALCFLUTTER/
+
+      - name: Prepara i file del sito
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/web
+
+      - name: Pubblica su GitHub Pages
+        id: pubblicazione
+        uses: actions/deploy-pages@v5

@@ -21,21 +21,33 @@ COME INSTALLARLO SUL TELEFONO
 
 Nota: questa è una versione per uso personale. Non è pubblicata sul Play Store.
 
-WEBAPP PER IPAD
----------------
-L'iPad non installa l'APK Android. Puoi usare la stessa app come webapp.
+WEBAPP SU GITHUB PAGES
+----------------------
+La webapp pubblicata si apre da internet, senza accendere il PC:
+
+  https://lorenzomotta.github.io/CALCFLUTTER/
+
+1. Sull'iPad apri Safari e scrivi quell'indirizzo.
+2. Per averla come icona: premi Condividi, poi Aggiungi alla schermata Home.
+
+Serve internet almeno per aprire la pagina la prima volta.
+I dati restano salvati nel browser di quel dispositivo.
+
+Quando aggiorni il progetto su GitHub, la webapp si ripubblica da sola.
+
+WEBAPP SUL PC, IN RETE LOCALE
+-----------------------------
+Se vuoi aprirla solo in casa, senza GitHub:
 
 1. Sul PC fai doppio clic su avvia-webapp.bat
 2. Lascia aperta quella finestra.
 3. iPad e PC devono essere sulla stessa rete Wi-Fi.
 4. Sull'iPad apri Safari e scrivi l'indirizzo mostrato nella finestra,
    per esempio http://192.168.1.48:8080
-5. Per averla come icona: in Safari premi Condividi, poi Aggiungi alla schermata Home.
 
-I dati restano salvati nel browser dell'iPad.
-Se chiudi avvia-webapp.bat, la webapp non si apre più finché non la riavvii.
+Se chiudi avvia-webapp.bat, questa copia locale non si apre più finché non la riavvii.
 
-Per ricompilare la webapp dopo una modifica: doppio clic su build-web.bat
+Per ricompilare la webapp locale dopo una modifica: doppio clic su build-web.bat
 
 APP IPAD SENZA INTERNET
 -----------------------
@@ -138,6 +150,7 @@ lib/pdf_lavagna.dart           crea il PDF A4 della lavagna
 android/                      parte Android generata da Flutter
 ios/                          parte iPad generata da Flutter
 .github/workflows/compila-ipad.yml  compilazione iPad su GitHub
+.github/workflows/pubblica-webapp.yml  pubblicazione della webapp su GitHub Pages
 dist/Calcolatrice.apk         file da installare sul telefono
 dist/web                      webapp da aprire sull'iPad
 avvia-webapp.bat              accende la webapp sul PC
