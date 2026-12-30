@@ -1,6 +1,11 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'dati_lavagna.dart';
+
+/// Zoom minimo e massimo. Sono larghi, così il rilievo può crescere.
+const double scalaMinimaLavagna = 0.05;
+const double scalaMassimaLavagna = 40;
 
 /// Punto della lavagna trasformato in pixel dentro il riquadro.
 Offset puntoInPixel(PuntoLavagna punto, Size area) {
@@ -137,21 +142,136 @@ double _lunghezza(List<PuntoLavagna> tratto, Size area) {
   return totale;
 }
 
-/// Tiene lo zoom dentro limiti comodi.
-double limitaScala(double scala) => scala.clamp(0.4, 6.0);
+/// Tiene lo zoom dentro limiti larghi, senza farlo diventare inutile.
+double limitaScala(double scala) =>
+    scala.clamp(scalaMinimaLavagna, scalaMassimaLavagna);
 
-/// Evita che la lavagna esca tutta dallo schermo.
+/// Raccoglie il rettangolo occupato dal disegno, in pixel della lavagna.
+Rect? riquadroContenuto(DatiLavagna dati, Size area) {
+  double? minX;
+  double? minY;
+  double? maxX;
+  double? maxY;
+
+  void aggiungi(double x, double y) {
+    final px = x * area.width;
+    final py = y * area.height;
+    minX = minX == null ? px : math.min(minX!, px);
+    minY = minY == null ? py : math.min(minY!, py);
+    maxX = maxX == null ? px : math.max(maxX!, px);
+    maxY = maxY == null ? py : math.max(maxY!, py);
+  }
+
+  for (final tratto in dati.tratti) {
+    for (final punto in tratto.punti) {
+      aggiungi(punto.x, punto.y);
+    }
+  }
+  for (final punto in dati.punti) {
+    aggiungi(punto.x, punto.y);
+  }
+  for (final testo in dati.testi) {
+    aggiungi(testo.x, testo.y);
+  }
+  for (final apertura in dati.aperture) {
+    aggiungi(apertura.x1, apertura.y1);
+    aggiungi(apertura.x2, apertura.y2);
+  }
+
+  if (minX == null) return null;
+  // Un po' di spazio intorno a muri, punti e testi.
+  return Rect.fromLTRB(minX!, minY!, maxX!, maxY!).inflate(28);
+}
+
+/// Zona in cui si può ancora spostare la vista: il foglio, il disegno
+/// e altro spazio vuoto intorno, così si può continuare a disegnare.
+Rect mondoLavagna(DatiLavagna dati, Size area) {
+  var mondo = Rect.fromLTWH(0, 0, area.width, area.height);
+  final contenuto = riquadroContenuto(dati, area);
+  if (contenuto != null) {
+    mondo = mondo.expandToInclude(contenuto);
+  }
+  final margine = math.max(area.width, area.height);
+  return mondo.inflate(margine);
+}
+
+/// Dice se qualche pezzo del disegno è uscito dal foglio iniziale.
+bool contenutoFuoriFoglio(DatiLavagna dati) {
+  bool fuori(double x, double y) => x < 0 || x > 1 || y < 0 || y > 1;
+
+  for (final tratto in dati.tratti) {
+    for (final punto in tratto.punti) {
+      if (fuori(punto.x, punto.y)) return true;
+    }
+  }
+  for (final punto in dati.punti) {
+    if (fuori(punto.x, punto.y)) return true;
+  }
+  for (final testo in dati.testi) {
+    if (fuori(testo.x, testo.y)) return true;
+  }
+  for (final apertura in dati.aperture) {
+    if (fuori(apertura.x1, apertura.y1) || fuori(apertura.x2, apertura.y2)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Vista normale, oppure tutto il disegno se è uscito dal foglio iniziale.
+({double scala, Offset spostamento}) vistaLavagna({
+  required DatiLavagna dati,
+  required Size area,
+}) {
+  if (area == Size.zero || !contenutoFuoriFoglio(dati)) {
+    return (scala: 1, spostamento: Offset.zero);
+  }
+
+  final contenuto = riquadroContenuto(dati, area);
+  if (contenuto == null || contenuto.width <= 0 || contenuto.height <= 0) {
+    return (scala: 1, spostamento: Offset.zero);
+  }
+
+  final scala = limitaScala(
+    math.min(
+      (area.width - 32) / contenuto.width,
+      (area.height - 32) / contenuto.height,
+    ),
+  );
+  final centro = contenuto.center;
+  final spostamento = Offset(
+    area.width / 2 - centro.dx * scala,
+    area.height / 2 - centro.dy * scala,
+  );
+  return (
+    scala: scala,
+    spostamento: limitaSpostamento(
+      spostamento: spostamento,
+      scala: scala,
+      area: area,
+      mondo: mondoLavagna(dati, area),
+    ),
+  );
+}
+
+/// Evita che il disegno esca tutto dallo schermo.
 Offset limitaSpostamento({
   required Offset spostamento,
   required double scala,
   required Size area,
+  Rect? mondo,
 }) {
   const margine = 40.0;
-  final larghezza = area.width * scala;
-  final altezza = area.height * scala;
+  final riquadro = mondo ?? Rect.fromLTWH(0, 0, area.width, area.height);
   return Offset(
-    spostamento.dx.clamp(margine - larghezza, area.width - margine),
-    spostamento.dy.clamp(margine - altezza, area.height - margine),
+    spostamento.dx.clamp(
+      margine - riquadro.right * scala,
+      area.width - margine - riquadro.left * scala,
+    ),
+    spostamento.dy.clamp(
+      margine - riquadro.bottom * scala,
+      area.height - margine - riquadro.top * scala,
+    ),
   );
 }
 
@@ -244,9 +364,10 @@ bool sonoOrtho(PuntoLavagna a, PuntoLavagna b, Size area) {
 }
 
 /// Trasforma un punto in pixel nel formato salvato della lavagna.
+/// I valori possono uscire da 0 e 1: il foglio non ha un bordo chiuso.
 PuntoLavagna puntoDaPixel(Offset punto, Size area) {
   return PuntoLavagna(
-    x: (punto.dx / area.width).clamp(0.0, 1.0),
-    y: (punto.dy / area.height).clamp(0.0, 1.0),
+    x: punto.dx / area.width,
+    y: punto.dy / area.height,
   );
 }

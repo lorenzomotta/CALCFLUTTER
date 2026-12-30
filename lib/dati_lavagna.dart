@@ -2,8 +2,10 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Un punto dello schizzo, con coordinate da 0 a 1.
-/// Così il disegno resta uguale anche se cambia la grandezza dello schermo.
+/// Un punto dello schizzo.
+/// Di solito le coordinate stanno tra 0 e 1, ma possono uscire:
+/// così il disegno può continuare oltre il primo foglio.
+/// Restano proporzioni, quindi il rilievo resta uguale se cambia lo schermo.
 class PuntoLavagna {
   PuntoLavagna({required this.x, required this.y});
 

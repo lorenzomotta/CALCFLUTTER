@@ -138,8 +138,12 @@ COME SI USA
   Verifica: tocca un punto. Diventano verdi i punti che hanno già
   una distanza scritta rispetto a quel punto.
   In basso compare un piccolo riepilogo di quelle misure.
-  I tasti + e - ingrandiscono o rimpiccioliscono. Vista torna alla misura normale.
+  I tasti + e - ingrandiscono o rimpiccioliscono. Lo zoom è molto largo.
+  Vista torna alla misura normale. Se il disegno è uscito dal primo foglio,
+  Vista lo fa vedere tutto.
   Con due dita puoi anche fare zoom e spostare la lavagna.
+  La lavagna non ha un bordo chiuso: se rimpicciolisci o ti sposti,
+  puoi continuare a disegnare anche sopra, sotto, a destra e a sinistra.
   Puoi anche premere Riga e scrivere a mano.
   Toccando le caselle gialle compare la tastiera con i numeri.
   Puoi aggiungere linee, punti e righe anche in un secondo momento.

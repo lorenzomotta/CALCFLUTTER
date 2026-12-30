@@ -115,4 +115,17 @@ void main() {
     expect(piuAlta.x, closeTo(0.2, 0.001));
     expect(piuAlta.y, closeTo(0.9, 0.001));
   });
+
+  test('il punto salvato puo uscire dal foglio iniziale', () {
+    final punto = puntoDaPixel(const Offset(-40, 260), area);
+    expect(punto.x, closeTo(-0.2, 0.001));
+    expect(punto.y, closeTo(1.3, 0.001));
+  });
+
+  test('lo zoom puo diventare molto piccolo o molto grande', () {
+    expect(limitaScala(0.1), closeTo(0.1, 0.001));
+    expect(limitaScala(12), closeTo(12, 0.001));
+    expect(limitaScala(0.01), scalaMinimaLavagna);
+    expect(limitaScala(80), scalaMassimaLavagna);
+  });
 }

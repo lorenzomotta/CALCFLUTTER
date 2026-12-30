@@ -272,9 +272,11 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
 
   PuntoLavagna _puntoDaTocco(Offset locale, Size area) {
     final tela = _schermoATela(locale);
-    final x = (tela.dx / area.width).clamp(0.0, 1.0);
-    final y = (tela.dy / area.height).clamp(0.0, 1.0);
-    return PuntoLavagna(x: x, y: y);
+    // Niente bordo: si può disegnare anche fuori dal foglio iniziale.
+    return PuntoLavagna(
+      x: tela.dx / area.width,
+      y: tela.dy / area.height,
+    );
   }
 
   /// Se il dito è vicino a un vertice o a una linea, restituisce quel punto.
@@ -439,8 +441,8 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     if (testo == null || area == Size.zero) return;
     final tela = _schermoATela(locale);
     setState(() {
-      testo.x = ((tela.dx - _scartoTesto.dx) / area.width).clamp(0.0, 1.0);
-      testo.y = ((tela.dy - _scartoTesto.dy) / area.height).clamp(0.0, 1.0);
+      testo.x = (tela.dx - _scartoTesto.dx) / area.width;
+      testo.y = (tela.dy - _scartoTesto.dy) / area.height;
       _testoSpostato = true;
     });
   }
@@ -1142,15 +1144,17 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
         ),
         scala: nuovaScala,
         area: _areaTela,
+        mondo: mondoLavagna(_dati, _areaTela),
       );
       _scala = nuovaScala;
     });
   }
 
   void _ripristinaVista() {
+    final vista = vistaLavagna(dati: _dati, area: _areaTela);
     setState(() {
-      _scala = 1;
-      _spostamento = Offset.zero;
+      _scala = vista.scala;
+      _spostamento = vista.spostamento;
     });
   }
 
@@ -1228,6 +1232,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
           spostamento: _spostamento + evento.delta,
           scala: _scala,
           area: _areaTela,
+          mondo: mondoLavagna(_dati, _areaTela),
         );
       });
     }
@@ -1327,6 +1332,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
         spostamento: spostato,
         scala: nuovaScala,
         area: _areaTela,
+        mondo: mondoLavagna(_dati, _areaTela),
       );
     });
   }

@@ -336,7 +336,7 @@ _Riquadro _riquadro(DatiLavagna dati) {
   for (final testo in dati.testi) {
     aggiungi(testo.x, testo.y);
     // Un piccolo spazio a destra e in basso, così il testo entra nel foglio.
-    aggiungi((testo.x + 0.16).clamp(0.0, 1.0), (testo.y + 0.05).clamp(0.0, 1.0));
+    aggiungi(testo.x + 0.16, testo.y + 0.05);
   }
   for (final apertura in dati.aperture) {
     aggiungi(apertura.x1, apertura.y1);

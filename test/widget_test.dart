@@ -434,6 +434,41 @@ void main() {
     expect(pittoreSpostato.spostamento, isNot(Offset.zero));
   });
 
+  testWidgets('dopo lo zoom si puo disegnare anche fuori dal primo foglio', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const AppCalcolatrice());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RILIEVO'));
+    await tester.pumpAndSettle();
+
+    final tela = find.byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter is PittoreLavagna,
+    );
+
+    // Prima lo zoom si fermava a 0,4. Ora deve poter scendere ancora.
+    for (var i = 0; i < 8; i++) {
+      await tester.tap(find.byTooltip('Rimpicciolisci'));
+      await tester.pumpAndSettle();
+    }
+    final pittore = tester.widget<CustomPaint>(tela).painter! as PittoreLavagna;
+    expect(pittore.scala, lessThan(0.4));
+
+    final area = tester.getRect(tela);
+    await tester.timedDragFrom(
+      area.topLeft + const Offset(24, 10),
+      const Offset(70, 0),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    final salvato = lavagnaSalvata(prefs);
+    final punti = puntiTrattoSalvato((salvato['tratti'] as List).first);
+    final primo = punti.first as Map<String, dynamic>;
+    expect((primo['y'] as num).toDouble(), lessThan(0));
+  });
+
   testWidgets('una linea nuova si aggancia al vertice e alla linea', (
     tester,
   ) async {
