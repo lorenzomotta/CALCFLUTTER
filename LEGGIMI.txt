@@ -131,6 +131,8 @@ COME SI USA
   Nella scheda Misure, in basso, c'è l'elenco delle aperture.
   Misura: tocca un punto, poi un altro punto.
   Si apre la richiesta della distanza: la scrivi a mano, in metri.
+  Se quei due punti hanno già una misura, compare quella: puoi lasciarla o cambiarla.
+  Vale anche se tocchi prima il secondo punto e poi il primo.
   Punto, altro punto e distanza si compilano da soli nella tabella.
   Seziona: tocca una linea per dividerla in due pezzi.
   Cancella: tocca una linea, un testo o un'apertura per eliminare solo quello.

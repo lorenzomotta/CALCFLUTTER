@@ -345,6 +345,38 @@ void main() {
     expect((misure.first as Map<String, dynamic>)['altroPunto'], '2');
     expect((misure.first as Map<String, dynamic>)['distanza'], '4,20');
 
+    // Se ritocchi gli stessi due punti, deve riproporre la misura già scritta.
+    await tester.tap(find.byTooltip('Misura'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(area.topLeft + const Offset(40, 40));
+    await tester.pumpAndSettle();
+    await tester.tapAt(area.topLeft + const Offset(160, 180));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Distanza tra 1 e 2'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '4,20'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Annulla'));
+    await tester.pumpAndSettle();
+
+    // Vale anche toccando prima il punto 2 e poi il punto 1.
+    await tester.tapAt(area.topLeft + const Offset(160, 180));
+    await tester.pumpAndSettle();
+    await tester.tapAt(area.topLeft + const Offset(40, 40));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Distanza tra 2 e 1'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '4,20'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '4,50');
+    await tester.tap(find.widgetWithText(FilledButton, 'Salva'));
+    await tester.pumpAndSettle();
+
+    final dopoModifica = lavagnaSalvata(await SharedPreferences.getInstance());
+    final misureDopo = dopoModifica['misure'] as List;
+    expect(misureDopo.length, 1);
+    expect((misureDopo.first as Map<String, dynamic>)['punto'], '1');
+    expect((misureDopo.first as Map<String, dynamic>)['altroPunto'], '2');
+    expect((misureDopo.first as Map<String, dynamic>)['distanza'], '4,50');
+
     await tester.tap(find.byTooltip('Punto'));
     await tester.pumpAndSettle();
     await tester.tapAt(area.topLeft + const Offset(220, 60));
@@ -361,10 +393,10 @@ void main() {
     expect(pittore.puntiCollegati, contains(2));
     expect(pittore.puntiCollegati, isNot(contains(3)));
     expect(find.text('Misure dal punto 1'), findsOneWidget);
-    expect(find.text('1 → 2: 4,20 m'), findsOneWidget);
+    expect(find.text('1 → 2: 4,50 m'), findsOneWidget);
 
     await apriSchedaMisure(tester);
-    expect(find.text('4,20'), findsOneWidget);
+    expect(find.text('4,50'), findsOneWidget);
   });
 
   testWidgets('una linea si seziona, si cancella e la vista si ingrandisce', (

@@ -573,6 +573,22 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     return int.tryParse(pulito) == numero;
   }
 
+  /// Cerca la misura già scritta tra due punti, in qualsiasi ordine.
+  MisuraLavagna? _misuraTra(int primo, int secondo) {
+    MisuraLavagna? trovata;
+    for (final misura in _dati.misure) {
+      final stessiPunti =
+          (_stessoNumero(misura.punto, primo) &&
+              _stessoNumero(misura.altroPunto, secondo)) ||
+          (_stessoNumero(misura.punto, secondo) &&
+              _stessoNumero(misura.altroPunto, primo));
+      if (!stessiPunti) continue;
+      if (misura.distanza.trim().isNotEmpty) return misura;
+      trovata ??= misura;
+    }
+    return trovata;
+  }
+
   /// Misure già scritte che partono dal punto scelto, o ci arrivano.
   List<MisuraLavagna> get _misureVerifica {
     final scelto = _puntoVerifica;
@@ -897,20 +913,30 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     }
 
     final primo = _primoPuntoMisura!;
-    final distanza = await _chiediDistanza(primo.numero, punto.numero);
+    final esistente = _misuraTra(primo.numero, punto.numero);
+    final distanza = await _chiediDistanza(
+      primo.numero,
+      punto.numero,
+      iniziale: esistente?.distanza ?? '',
+    );
     if (!mounted) return;
 
     setState(() => _primoPuntoMisura = null);
     if (distanza == null) return;
 
     setState(() {
-      _dati.misure.add(
-        MisuraLavagna(
-          punto: '${primo.numero}',
-          altroPunto: '${punto.numero}',
-          distanza: distanza,
-        ),
-      );
+      if (esistente != null) {
+        // I due punti hanno già una riga: si aggiorna quella.
+        esistente.distanza = distanza;
+      } else {
+        _dati.misure.add(
+          MisuraLavagna(
+            punto: '${primo.numero}',
+            altroPunto: '${punto.numero}',
+            distanza: distanza,
+          ),
+        );
+      }
     });
     await _salva();
   }
@@ -1329,8 +1355,19 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     await _salva();
   }
 
-  Future<String?> _chiediDistanza(int punto, int altroPunto) async {
-    final controller = TextEditingController();
+  Future<String?> _chiediDistanza(
+    int punto,
+    int altroPunto, {
+    String iniziale = '',
+  }) async {
+    final controller = TextEditingController(text: iniziale);
+    // Se la misura c'è già, è tutta selezionata: si può riscrivere subito.
+    if (iniziale.isNotEmpty) {
+      controller.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: iniziale.length,
+      );
+    }
     final distanza = await showDialog<String>(
       context: context,
       builder: (context) {
@@ -1894,7 +1931,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
             : 'Ora tocca il secondo punto sullo stesso muro.';
       case ModoLavagna.misura:
         return _primoPuntoMisura == null
-            ? 'Tocca il primo punto, poi il secondo.'
+            ? 'Tocca il primo punto, poi il secondo. Se la misura c\'è già, la rivedi.'
             : 'Ora tocca il secondo punto.';
       case ModoLavagna.seziona:
         return 'Tocca una linea per dividerla in due pezzi.';
