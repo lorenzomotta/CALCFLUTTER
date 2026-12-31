@@ -146,6 +146,24 @@ double _lunghezza(List<PuntoLavagna> tratto, Size area) {
 double limitaScala(double scala) =>
     scala.clamp(scalaMinimaLavagna, scalaMassimaLavagna);
 
+/// Misura fissa del foglio, se la lavagna ne ha una.
+Size? foglioLavagna(DatiLavagna dati) {
+  final largo = dati.foglioLargo;
+  final alto = dati.foglioAlto;
+  if (largo == null || alto == null || largo <= 0 || alto <= 0) return null;
+  return Size(largo, alto);
+}
+
+/// Rettangolo dello sfondo, in pixel della lavagna.
+Rect rettangoloSfondo(SfondoLavagna sfondo, Size area) {
+  return Rect.fromLTWH(
+    sfondo.x * area.width,
+    sfondo.y * area.height,
+    sfondo.larghezza * area.width,
+    sfondo.altezza * area.height,
+  );
+}
+
 /// Raccoglie il rettangolo occupato dal disegno, in pixel della lavagna.
 Rect? riquadroContenuto(DatiLavagna dati, Size area) {
   double? minX;
@@ -178,9 +196,13 @@ Rect? riquadroContenuto(DatiLavagna dati, Size area) {
     aggiungi(apertura.x2, apertura.y2);
   }
 
-  if (minX == null) return null;
+  final sfondo = dati.sfondo == null
+      ? null
+      : rettangoloSfondo(dati.sfondo!, area);
+  if (minX == null) return sfondo;
   // Un po' di spazio intorno a muri, punti e testi.
-  return Rect.fromLTRB(minX!, minY!, maxX!, maxY!).inflate(28);
+  final disegno = Rect.fromLTRB(minX!, minY!, maxX!, maxY!).inflate(28);
+  return sfondo == null ? disegno : disegno.expandToInclude(sfondo);
 }
 
 /// Zona in cui si può ancora spostare la vista: il foglio, il disegno
@@ -219,11 +241,15 @@ bool contenutoFuoriFoglio(DatiLavagna dati) {
 }
 
 /// Vista normale, oppure tutto il disegno se è uscito dal foglio iniziale.
+/// [schermo] serve quando il foglio ha una misura diversa dallo schermo.
 ({double scala, Offset spostamento}) vistaLavagna({
   required DatiLavagna dati,
   required Size area,
+  Size? schermo,
 }) {
-  if (area == Size.zero || !contenutoFuoriFoglio(dati)) {
+  final visibile = schermo ?? area;
+  final foglioFisso = foglioLavagna(dati) != null;
+  if (area == Size.zero || (!foglioFisso && !contenutoFuoriFoglio(dati))) {
     return (scala: 1, spostamento: Offset.zero);
   }
 
@@ -232,23 +258,24 @@ bool contenutoFuoriFoglio(DatiLavagna dati) {
     return (scala: 1, spostamento: Offset.zero);
   }
 
+  final bordo = dati.sfondo == null ? 32 : 16;
   final scala = limitaScala(
     math.min(
-      (area.width - 32) / contenuto.width,
-      (area.height - 32) / contenuto.height,
+      (visibile.width - bordo) / contenuto.width,
+      (visibile.height - bordo) / contenuto.height,
     ),
   );
   final centro = contenuto.center;
   final spostamento = Offset(
-    area.width / 2 - centro.dx * scala,
-    area.height / 2 - centro.dy * scala,
+    visibile.width / 2 - centro.dx * scala,
+    visibile.height / 2 - centro.dy * scala,
   );
   return (
     scala: scala,
     spostamento: limitaSpostamento(
       spostamento: spostamento,
       scala: scala,
-      area: area,
+      area: visibile,
       mondo: mondoLavagna(dati, area),
     ),
   );
@@ -339,6 +366,54 @@ AggancioLavagna? trovaAggancio({
   );
   if (linea == null) return null;
   return AggancioLavagna(punto: linea.punto, tipo: TipoAggancio.linea);
+}
+
+/// Prolunga la linea da [origine] a [fine] e cerca dove incrocia l'asse
+/// di un altro tratto vicino a [fine]. La direzione della linea non cambia.
+Offset? incrocioSullAsse({
+  required Offset origine,
+  required Offset fine,
+  required List<TrattoLavagna> tratti,
+  required Size area,
+  required double soglia,
+}) {
+  final delta = fine - origine;
+  if (delta.distance < 1) return null;
+  final verso = delta / delta.distance;
+
+  Offset? trovato;
+  var migliore = double.infinity;
+  for (final tratto in tratti) {
+    final meta = spessoreTratto(tratto.tipo) / 2;
+    for (var i = 0; i < tratto.punti.length - 1; i++) {
+      final a = puntoInPixel(tratto.punti[i], area);
+      final ab = puntoInPixel(tratto.punti[i + 1], area) - a;
+      final lunghezza = ab.distance;
+      if (lunghezza == 0) continue;
+      final asse = ab / lunghezza;
+      final croce = verso.dx * asse.dy - verso.dy * asse.dx;
+      // Quasi paralleli: non c'è un incrocio utile.
+      if (croce.abs() < 0.2) continue;
+
+      final q = a - origine;
+      final lungoLinea = (q.dx * asse.dy - q.dy * asse.dx) / croce;
+      // Il muro da cui si parte non conta.
+      if (lungoLinea < 8) continue;
+      final punto = origine + verso * lungoLinea;
+      final distanza = (punto - fine).distance;
+      if (distanza > soglia + meta || distanza >= migliore) continue;
+
+      final r = punto - a;
+      final lungoTratto = r.dx * asse.dx + r.dy * asse.dy;
+      // Un piccolo margine permette di chiudere anche gli angoli.
+      if (lungoTratto < -meta - 3 || lungoTratto > lunghezza + meta + 3) {
+        continue;
+      }
+      migliore = distanza;
+      trovato = punto;
+    }
+  }
+  return trovato;
 }
 
 /// Con ORTHO la linea resta orizzontale o verticale.

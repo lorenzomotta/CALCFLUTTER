@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui';
 
 import 'package:calcolo_flutter/dati_lavagna.dart';
 import 'package:calcolo_flutter/pdf_lavagna.dart';
@@ -52,7 +53,11 @@ void main() {
       ],
     );
 
-    final bytes = await creaPdfLavagna(nome: 'Cucina', dati: dati);
+    final bytes = await creaPdfLavagna(
+      nome: 'Cucina',
+      dati: dati,
+      area: const Size(400, 700),
+    );
     expect(String.fromCharCodes(bytes.take(4)), '%PDF');
     expect(bytes.length, greaterThan(1000));
     expect(nomeFilePdf('Cucina'), 'Cucina.pdf');

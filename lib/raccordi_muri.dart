@@ -3,6 +3,12 @@ import 'dart:ui';
 
 import 'dati_lavagna.dart';
 
+/// Due estremità più vicine di così contano come lo stesso punto.
+const double _tolleranza = 3;
+
+/// Margine piccolissimo, serve solo contro gli errori di arrotondamento.
+const double _margine = 0.01;
+
 /// Un pezzo di contorno del muro, già raccordato agli angoli.
 class SegmentoContorno {
   const SegmentoContorno({
@@ -26,37 +32,138 @@ class _Muro {
 
   final Offset inizio;
   final Offset fine;
+
+  /// Metà dello spessore.
   final double meta;
   final bool evidenziato;
 
+  double get lunghezza => (fine - inizio).distance;
+
   Offset get direzione {
     final d = fine - inizio;
-    final lunghezza = d.distance;
-    if (lunghezza == 0) return Offset.zero;
-    return d / lunghezza;
+    final lunga = d.distance;
+    if (lunga == 0) return Offset.zero;
+    return d / lunga;
   }
 
   Offset get normale {
     final d = direzione;
     return Offset(-d.dy, d.dx);
   }
+
+  Offset estremo(bool dallInizio) => dallInizio ? inizio : fine;
+
+  /// Direzione che esce dal muro in quella estremità.
+  Offset versoFuori(bool dallInizio) => dallInizio ? -direzione : direzione;
 }
 
 class _Estremo {
-  _Estremo({required this.muro, required this.inizio});
+  const _Estremo({required this.muro, required this.inizio});
 
   final int muro;
   final bool inizio;
 }
 
-class _Buco {
-  _Buco(this.da, this.a);
+/// I quattro spigoli di un muro. Se un'estremità è raccordata,
+/// lì non si disegna la linea di chiusura.
+class _Sagoma {
+  _Sagoma(this.muro)
+    : piuInizio = muro.inizio + muro.normale * muro.meta,
+      menoInizio = muro.inizio - muro.normale * muro.meta,
+      piuFine = muro.fine + muro.normale * muro.meta,
+      menoFine = muro.fine - muro.normale * muro.meta;
 
-  final Offset da;
-  final Offset a;
+  final _Muro muro;
+  Offset piuInizio;
+  Offset menoInizio;
+  Offset piuFine;
+  Offset menoFine;
+  bool inizioRaccordato = false;
+  bool fineRaccordata = false;
+
+  bool raccordato(bool inizio) => inizio ? inizioRaccordato : fineRaccordata;
+
+  /// "piu" e "meno" sono visti guardando dall'estremità verso il muro.
+  void raccorda({
+    required bool inizio,
+    required Offset piu,
+    required Offset meno,
+  }) {
+    if (inizio) {
+      piuInizio = piu;
+      menoInizio = meno;
+      inizioRaccordato = true;
+    } else {
+      // In fondo al muro il verso è girato: il lato più diventa il lato meno.
+      piuFine = meno;
+      menoFine = piu;
+      fineRaccordata = true;
+    }
+  }
+
+  /// I quattro bordi, visti come "da questa parte sei dentro il muro".
+  late final List<({Offset normale, double soglia})> bordi = [
+    (
+      normale: muro.normale,
+      soglia: _scalare(muro.normale, muro.inizio) + muro.meta - _margine,
+    ),
+    (
+      normale: -muro.normale,
+      soglia: -_scalare(muro.normale, muro.inizio) + muro.meta - _margine,
+    ),
+    _bordoFondo(
+      piuInizio,
+      menoInizio,
+      muro.versoFuori(true),
+      inizioRaccordato ? 0 : _margine,
+    ),
+    _bordoFondo(
+      piuFine,
+      menoFine,
+      muro.versoFuori(false),
+      fineRaccordata ? 0 : _margine,
+    ),
+  ];
+
+  static ({Offset normale, double soglia}) _bordoFondo(
+    Offset piu,
+    Offset meno,
+    Offset fuori,
+    double margine,
+  ) {
+    final lato = piu - meno;
+    final lunga = lato.distance;
+    var normale = lunga == 0 ? fuori : Offset(-lato.dy, lato.dx) / lunga;
+    if (_scalare(normale, fuori) < 0) normale = -normale;
+    return (normale: normale, soglia: _scalare(normale, piu) + margine);
+  }
+
+  /// Parte della linea AB che sta dentro questo muro, da 0 a 1.
+  ({double da, double a})? parteInterna(Offset a, Offset b) {
+    final verso = b - a;
+    var da = 0.0;
+    var fino = 1.0;
+    for (final bordo in bordi) {
+      final distanza = _scalare(bordo.normale, a) - bordo.soglia;
+      final pendenza = _scalare(bordo.normale, verso);
+      if (pendenza.abs() < 1e-9) {
+        if (distanza >= 0) return null;
+        continue;
+      }
+      final t = -distanza / pendenza;
+      if (pendenza > 0) {
+        fino = math.min(fino, t);
+      } else {
+        da = math.max(da, t);
+      }
+      if (da >= fino) return null;
+    }
+    return (da: da, a: fino);
+  }
 }
 
-/// Contorno dei muri. Dove due muri si toccano, l'angolo si chiude da solo.
+/// Contorno dei muri. Dove due o più muri si toccano, il disegno
+/// diventa unico: le linee che finirebbero dentro un altro muro spariscono.
 List<SegmentoContorno> contornoMuri({
   required List<TrattoLavagna> tratti,
   required Size area,
@@ -97,9 +204,11 @@ List<SegmentoContorno> contornoMuri({
 
 /// Stesso raccordo, ma con punti e spessori già pronti.
 /// Serve al PDF, dove le coordinate non sono quelle dello schermo.
+/// [portataMinima] è la distanza entro cui un muro si accosta al vicino.
 List<SegmentoContorno> contornoMuriDaSegmenti(
-  List<({Offset inizio, Offset fine, double spessore})> segmenti,
-) {
+  List<({Offset inizio, Offset fine, double spessore})> segmenti, {
+  double portataMinima = 0,
+}) {
   final muri = <_Muro>[];
   for (final segmento in segmenti) {
     if ((segmento.fine - segmento.inizio).distance < 0.5) continue;
@@ -112,373 +221,308 @@ List<SegmentoContorno> contornoMuriDaSegmenti(
       ),
     );
   }
-  return _contorno(muri);
+  return _contorno(muri, portataMinima: portataMinima);
 }
 
-List<SegmentoContorno> _contorno(List<_Muro> muri) {
-  const tolleranza = 3.0;
-  final angoliPiu = List<Offset?>.filled(muri.length, null);
-  final angoliMeno = List<Offset?>.filled(muri.length, null);
-  final angoliPiuFine = List<Offset?>.filled(muri.length, null);
-  final angoliMenoFine = List<Offset?>.filled(muri.length, null);
-  final chiusoInizio = List<bool>.filled(muri.length, false);
-  final chiusoFine = List<bool>.filled(muri.length, false);
-  final buchiPiu = List<List<_Buco>>.generate(muri.length, (_) => []);
-  final buchiMeno = List<List<_Buco>>.generate(muri.length, (_) => []);
+List<SegmentoContorno> _contorno(
+  List<_Muro> originali, {
+  double portataMinima = 0,
+}) {
+  // 1. Le estremità quasi a contatto arrivano fino all'asse del vicino.
+  final muri = [
+    for (var i = 0; i < originali.length; i++)
+      _Muro(
+        inizio: _estremoAccostato(originali, i, true, portataMinima),
+        fine: _estremoAccostato(originali, i, false, portataMinima),
+        meta: originali[i].meta,
+        evidenziato: originali[i].evidenziato,
+      ),
+  ];
 
-  final estremi = <_Estremo>[];
-  for (var i = 0; i < muri.length; i++) {
-    estremi.add(_Estremo(muro: i, inizio: true));
-    estremi.add(_Estremo(muro: i, inizio: false));
-  }
+  // 2. Si sistemano gli spigoli: prima gli angoli, poi gli incontri a T.
+  final sagome = [for (final muro in muri) _Sagoma(muro)];
+  _raccordaAngoli(muri, sagome);
+  _raccordaTi(muri, sagome);
 
-  final usato = List<bool>.filled(estremi.length, false);
-  for (var i = 0; i < estremi.length; i++) {
-    if (usato[i]) continue;
-    final gruppo = <int>[i];
-    usato[i] = true;
-    final puntoI = _puntoEstremo(muri, estremi[i]);
-    for (var j = i + 1; j < estremi.length; j++) {
-      if (usato[j]) continue;
-      if ((_puntoEstremo(muri, estremi[j]) - puntoI).distance <= tolleranza) {
-        gruppo.add(j);
-        usato[j] = true;
-      }
-    }
-    if (gruppo.length != 2) continue;
-
-    final primo = estremi[gruppo[0]];
-    final secondo = estremi[gruppo[1]];
-    if (primo.muro == secondo.muro) continue;
-
-    final giunto = (_puntoEstremo(muri, primo) + _puntoEstremo(muri, secondo)) / 2;
-    final raccordo = _raccordoAngolo(
-      muri[primo.muro],
-      primo.inizio,
-      muri[secondo.muro],
-      secondo.inizio,
-      giunto,
-    );
-    if (raccordo == null) continue;
-
-    _salvaAngolo(
-      primo,
-      raccordo.primoPiu,
-      raccordo.primoMeno,
-      angoliPiu,
-      angoliMeno,
-      angoliPiuFine,
-      angoliMenoFine,
-      chiusoInizio,
-      chiusoFine,
-    );
-    _salvaAngolo(
-      secondo,
-      raccordo.secondoPiu,
-      raccordo.secondoMeno,
-      angoliPiu,
-      angoliMeno,
-      angoliPiuFine,
-      angoliMenoFine,
-      chiusoInizio,
-      chiusoFine,
-    );
-  }
-
-  for (var i = 0; i < muri.length; i++) {
-    if (!chiusoInizio[i]) {
-      _raccordoTi(
-        muri: muri,
-        indice: i,
-        inizio: true,
-        angoliPiu: angoliPiu,
-        angoliMeno: angoliMeno,
-        angoliPiuFine: angoliPiuFine,
-        angoliMenoFine: angoliMenoFine,
-        chiusoInizio: chiusoInizio,
-        chiusoFine: chiusoFine,
-        buchiPiu: buchiPiu,
-        buchiMeno: buchiMeno,
-      );
-    }
-    if (!chiusoFine[i]) {
-      _raccordoTi(
-        muri: muri,
-        indice: i,
-        inizio: false,
-        angoliPiu: angoliPiu,
-        angoliMeno: angoliMeno,
-        angoliPiuFine: angoliPiuFine,
-        angoliMenoFine: angoliMenoFine,
-        chiusoInizio: chiusoInizio,
-        chiusoFine: chiusoFine,
-        buchiPiu: buchiPiu,
-        buchiMeno: buchiMeno,
-      );
-    }
-  }
-
+  // 3. Si disegna solo quello che non sta dentro un altro muro.
   final linee = <SegmentoContorno>[];
-  for (var i = 0; i < muri.length; i++) {
-    final muro = muri[i];
-    final n = muro.normale;
-    final piuInizio = chiusoInizio[i]
-        ? angoliPiu[i]!
-        : muro.inizio + n * muro.meta;
-    final menoInizio = chiusoInizio[i]
-        ? angoliMeno[i]!
-        : muro.inizio - n * muro.meta;
-    final piuFine = chiusoFine[i] ? angoliPiuFine[i]! : muro.fine + n * muro.meta;
-    final menoFine = chiusoFine[i]
-        ? angoliMenoFine[i]!
-        : muro.fine - n * muro.meta;
-
-    _aggiungiLato(linee, piuInizio, piuFine, buchiPiu[i], muro.evidenziato);
-    _aggiungiLato(linee, menoInizio, menoFine, buchiMeno[i], muro.evidenziato);
-    if (!chiusoInizio[i]) {
-      linee.add(
-        SegmentoContorno(a: piuInizio, b: menoInizio, evidenziato: muro.evidenziato),
-      );
+  for (var i = 0; i < sagome.length; i++) {
+    final s = sagome[i];
+    _aggiungiVisibile(linee, s.piuInizio, s.piuFine, i, sagome);
+    _aggiungiVisibile(linee, s.menoInizio, s.menoFine, i, sagome);
+    if (!s.inizioRaccordato) {
+      _aggiungiVisibile(linee, s.piuInizio, s.menoInizio, i, sagome);
     }
-    if (!chiusoFine[i]) {
-      linee.add(
-        SegmentoContorno(a: piuFine, b: menoFine, evidenziato: muro.evidenziato),
-      );
+    if (!s.fineRaccordata) {
+      _aggiungiVisibile(linee, s.piuFine, s.menoFine, i, sagome);
     }
   }
   return linee;
 }
 
-Offset _puntoEstremo(List<_Muro> muri, _Estremo estremo) {
-  final muro = muri[estremo.muro];
-  return estremo.inizio ? muro.inizio : muro.fine;
+/// Allunga o accorcia di poco l'estremità, sempre lungo il suo muro,
+/// per farla arrivare sull'asse del muro vicino.
+/// Cambia solo il disegno, non i dati salvati.
+Offset _estremoAccostato(
+  List<_Muro> muri,
+  int indice,
+  bool inizio,
+  double portataMinima,
+) {
+  final muro = muri[indice];
+  final punto = muro.estremo(inizio);
+  final fuori = muro.versoFuori(inizio);
+
+  var giaUnito = false;
+  var fessura = 0.0;
+  for (var j = 0; j < muri.length; j++) {
+    if (j == indice) continue;
+    for (final altroInizio in const [true, false]) {
+      final distanza = (muri[j].estremo(altroInizio) - punto).distance;
+      if (distanza > _tolleranza) continue;
+      giaUnito = true;
+      if (_opposti(fuori, muri[j].versoFuori(altroInizio))) {
+        fessura = math.max(fessura, distanza);
+      }
+    }
+  }
+  if (giaUnito) return punto + fuori * fessura;
+
+  final altroCapo = muro.estremo(!inizio);
+  var migliore = double.infinity;
+  var risultato = punto;
+  for (var j = 0; j < muri.length; j++) {
+    if (j == indice) continue;
+    final ospite = muri[j];
+    if (_croce(muro.direzione, ospite.direzione).abs() < 0.2) continue;
+    final incrocio = _interseca(
+      punto,
+      muro.direzione,
+      ospite.inizio,
+      ospite.direzione,
+    );
+    if (incrocio == null) continue;
+
+    final distanza = (incrocio - punto).distance;
+    if (distanza >= migliore) continue;
+    if (distanza > math.max(ospite.meta + _tolleranza, portataMinima)) continue;
+
+    final lungoOspite = _scalare(incrocio - ospite.inizio, ospite.direzione);
+    final gioco = math.max(muro.meta + _tolleranza, portataMinima);
+    if (lungoOspite < -gioco || lungoOspite > ospite.lunghezza + gioco) {
+      continue;
+    }
+    // Il muro non deve sparire o girarsi dall'altra parte.
+    if (_scalare(incrocio - altroCapo, fuori) < 1) continue;
+
+    migliore = distanza;
+    risultato = incrocio;
+  }
+  return risultato;
 }
 
-void _salvaAngolo(
-  _Estremo estremo,
-  Offset piu,
-  Offset meno,
-  List<Offset?> angoliPiu,
-  List<Offset?> angoliMeno,
-  List<Offset?> angoliPiuFine,
-  List<Offset?> angoliMenoFine,
-  List<bool> chiusoInizio,
-  List<bool> chiusoFine,
-) {
-  if (estremo.inizio) {
-    angoliPiu[estremo.muro] = piu;
-    angoliMeno[estremo.muro] = meno;
-    chiusoInizio[estremo.muro] = true;
-  } else {
-    // In fondo al muro il verso è girato: il lato più diventa il lato meno.
-    angoliPiuFine[estremo.muro] = meno;
-    angoliMenoFine[estremo.muro] = piu;
-    chiusoFine[estremo.muro] = true;
+/// Dove si incontrano due sole estremità si chiude lo spigolo.
+void _raccordaAngoli(List<_Muro> muri, List<_Sagoma> sagome) {
+  final estremi = [
+    for (var i = 0; i < muri.length; i++) ...[
+      _Estremo(muro: i, inizio: true),
+      _Estremo(muro: i, inizio: false),
+    ],
+  ];
+  Offset puntoDi(_Estremo estremo) => muri[estremo.muro].estremo(estremo.inizio);
+
+  final usato = List<bool>.filled(estremi.length, false);
+  for (var i = 0; i < estremi.length; i++) {
+    if (usato[i]) continue;
+    usato[i] = true;
+    final gruppo = [estremi[i]];
+    for (var j = i + 1; j < estremi.length; j++) {
+      if (usato[j]) continue;
+      if ((puntoDi(estremi[j]) - puntoDi(estremi[i])).distance <= _tolleranza) {
+        gruppo.add(estremi[j]);
+        usato[j] = true;
+      }
+    }
+    if (gruppo.length != 2 || gruppo[0].muro == gruppo[1].muro) continue;
+
+    final primo = gruppo[0];
+    final secondo = gruppo[1];
+    final spigoli = _spigoliAngolo(
+      muri[primo.muro],
+      primo.inizio,
+      muri[secondo.muro],
+      secondo.inizio,
+      (puntoDi(primo) + puntoDi(secondo)) / 2,
+    );
+    if (spigoli == null) continue;
+
+    sagome[primo.muro].raccorda(
+      inizio: primo.inizio,
+      piu: spigoli.piu,
+      meno: spigoli.meno,
+    );
+    // Sul secondo muro il verso è opposto, quindi più e meno si scambiano.
+    sagome[secondo.muro].raccorda(
+      inizio: secondo.inizio,
+      piu: spigoli.meno,
+      meno: spigoli.piu,
+    );
   }
 }
 
-class _CoppiaAngoli {
-  const _CoppiaAngoli({
-    required this.primoPiu,
-    required this.primoMeno,
-    required this.secondoPiu,
-    required this.secondoMeno,
-  });
-
-  final Offset primoPiu;
-  final Offset primoMeno;
-  final Offset secondoPiu;
-  final Offset secondoMeno;
-}
-
-/// Calcola i due spigoli dell'angolo. Se l'angolo è troppo acuto, lascia il taglio dritto.
-_CoppiaAngoli? _raccordoAngolo(
+/// Calcola i due spigoli dell'angolo.
+/// Se l'angolo è troppo acuto, lascia il taglio dritto.
+({Offset piu, Offset meno})? _spigoliAngolo(
   _Muro primo,
   bool primoInizio,
   _Muro secondo,
   bool secondoInizio,
   Offset giunto,
 ) {
-  final d1 = primoInizio ? primo.direzione : -primo.direzione;
-  final d2 = secondoInizio ? secondo.direzione : -secondo.direzione;
-  if (d1 == Offset.zero || d2 == Offset.zero) return null;
-
+  final d1 = -primo.versoFuori(primoInizio);
+  final d2 = -secondo.versoFuori(secondoInizio);
   final n1 = Offset(-d1.dy, d1.dx);
   final n2 = Offset(-d2.dy, d2.dx);
-  final piu1 = _interseca(giunto + n1 * primo.meta, d1, giunto - n2 * secondo.meta, d2);
-  final meno1 = _interseca(giunto - n1 * primo.meta, d1, giunto + n2 * secondo.meta, d2);
-  if (piu1 == null || meno1 == null) return null;
-
-  final limite = 6 * math.max(primo.meta, secondo.meta);
-  if ((piu1 - giunto).distance > limite || (meno1 - giunto).distance > limite) {
-    return null;
-  }
-
-  // Sul secondo muro il verso è opposto, quindi i lati più e meno si scambiano.
-  return _CoppiaAngoli(
-    primoPiu: piu1,
-    primoMeno: meno1,
-    secondoPiu: meno1,
-    secondoMeno: piu1,
-  );
-}
-
-void _raccordoTi({
-  required List<_Muro> muri,
-  required int indice,
-  required bool inizio,
-  required List<Offset?> angoliPiu,
-  required List<Offset?> angoliMeno,
-  required List<Offset?> angoliPiuFine,
-  required List<Offset?> angoliMenoFine,
-  required List<bool> chiusoInizio,
-  required List<bool> chiusoFine,
-  required List<List<_Buco>> buchiPiu,
-  required List<List<_Buco>> buchiMeno,
-}) {
-  final stecca = muri[indice];
-  final punto = inizio ? stecca.inizio : stecca.fine;
-  final verso = inizio ? stecca.direzione : -stecca.direzione;
-  if (verso == Offset.zero) return;
-
-  var migliore = -1;
-  var distanzaMigliore = double.infinity;
-  Offset? contatto;
-
-  for (var i = 0; i < muri.length; i++) {
-    if (i == indice) continue;
-    final ospite = muri[i];
-    final proiezione = _proietta(punto, ospite.inizio, ospite.fine);
-    final lunghezza = (ospite.fine - ospite.inizio).distance;
-    if (proiezione.t * lunghezza < 4 || (1 - proiezione.t) * lunghezza < 4) {
-      continue;
-    }
-    if (proiezione.distanza > ospite.meta + 3) continue;
-    if (proiezione.distanza < distanzaMigliore) {
-      distanzaMigliore = proiezione.distanza;
-      migliore = i;
-      contatto = proiezione.punto;
-    }
-  }
-  if (migliore < 0 || contatto == null) return;
-
-  final ospite = muri[migliore];
-  final n = ospite.normale;
-  final lato = (verso.dx * n.dx + verso.dy * n.dy) >= 0 ? 1.0 : -1.0;
-  final faccia = contatto + n * (ospite.meta * lato);
-  final direzioneFaccia = ospite.direzione;
-
-  final nStecca = Offset(-verso.dy, verso.dx);
   final piu = _interseca(
-    punto + nStecca * stecca.meta,
-    verso,
-    faccia,
-    direzioneFaccia,
+    giunto + n1 * primo.meta,
+    d1,
+    giunto - n2 * secondo.meta,
+    d2,
   );
   final meno = _interseca(
-    punto - nStecca * stecca.meta,
-    verso,
-    faccia,
-    direzioneFaccia,
+    giunto - n1 * primo.meta,
+    d1,
+    giunto + n2 * secondo.meta,
+    d2,
   );
-  if (piu == null || meno == null) return;
+  if (piu == null || meno == null) return null;
 
-  _salvaAngolo(
-    _Estremo(muro: indice, inizio: inizio),
-    piu,
-    meno,
-    angoliPiu,
-    angoliMeno,
-    angoliPiuFine,
-    angoliMenoFine,
-    chiusoInizio,
-    chiusoFine,
-  );
+  final limite = 6 * math.max(primo.meta, secondo.meta);
+  if ((piu - giunto).distance > limite || (meno - giunto).distance > limite) {
+    return null;
+  }
+  return (piu: piu, meno: meno);
+}
 
-  if (lato > 0) {
-    buchiPiu[migliore].add(_Buco(piu, meno));
-  } else {
-    buchiMeno[migliore].add(_Buco(piu, meno));
+/// Incontro a T: il muro che arriva si ferma sull'asse di quello che passa.
+void _raccordaTi(List<_Muro> muri, List<_Sagoma> sagome) {
+  for (var i = 0; i < muri.length; i++) {
+    for (final inizio in const [true, false]) {
+      if (sagome[i].raccordato(inizio)) continue;
+      final muro = muri[i];
+      final punto = muro.estremo(inizio);
+      final ospite = _muroPassante(muri, i, punto);
+      if (ospite == null) continue;
+
+      final verso = -muro.versoFuori(inizio);
+      final n = Offset(-verso.dy, verso.dx);
+      final piu = _interseca(
+        punto + n * muro.meta,
+        verso,
+        ospite.inizio,
+        ospite.direzione,
+      );
+      final meno = _interseca(
+        punto - n * muro.meta,
+        verso,
+        ospite.inizio,
+        ospite.direzione,
+      );
+      if (piu == null || meno == null) continue;
+
+      final limite = 6 * math.max(muro.meta, ospite.meta);
+      if ((piu - punto).distance > limite || (meno - punto).distance > limite) {
+        continue;
+      }
+      sagome[i].raccorda(inizio: inizio, piu: piu, meno: meno);
+    }
   }
 }
 
-void _aggiungiLato(
+/// Cerca un muro che continua da entrambe le parti del punto.
+/// Può essere un muro intero, oppure due pezzi in fila già divisi.
+_Muro? _muroPassante(List<_Muro> muri, int indice, Offset punto) {
+  final muro = muri[indice];
+  for (var j = 0; j < muri.length; j++) {
+    if (j == indice) continue;
+    final ospite = muri[j];
+    if (_croce(muro.direzione, ospite.direzione).abs() < 0.2) continue;
+
+    final delta = punto - ospite.inizio;
+    if (_croce(ospite.direzione, delta).abs() > _tolleranza) continue;
+    final lungo = _scalare(ospite.direzione, delta);
+    if (lungo > _tolleranza && lungo < ospite.lunghezza - _tolleranza) {
+      return ospite;
+    }
+
+    for (final capo in const [true, false]) {
+      if ((ospite.estremo(capo) - punto).distance > _tolleranza * 2) continue;
+      for (var k = 0; k < muri.length; k++) {
+        if (k == indice || k == j) continue;
+        for (final altroCapo in const [true, false]) {
+          final vicino =
+              (muri[k].estremo(altroCapo) - punto).distance <= _tolleranza * 2;
+          if (vicino &&
+              _opposti(ospite.versoFuori(capo), muri[k].versoFuori(altroCapo))) {
+            return ospite;
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/// Aggiunge la linea AB, togliendo i pezzi coperti dagli altri muri.
+void _aggiungiVisibile(
   List<SegmentoContorno> linee,
-  Offset inizio,
-  Offset fine,
-  List<_Buco> buchi,
-  bool evidenziato,
+  Offset a,
+  Offset b,
+  int indice,
+  List<_Sagoma> sagome,
 ) {
-  if (buchi.isEmpty) {
-    linee.add(SegmentoContorno(a: inizio, b: fine, evidenziato: evidenziato));
-    return;
-  }
+  final verso = b - a;
+  final lunghezza = verso.distance;
+  if (lunghezza == 0) return;
 
-  final verso = fine - inizio;
-  final lunghezza2 = verso.dx * verso.dx + verso.dy * verso.dy;
-  if (lunghezza2 == 0) return;
-
-  double tDi(Offset punto) {
-    return ((punto.dx - inizio.dx) * verso.dx + (punto.dy - inizio.dy) * verso.dy) /
-        lunghezza2;
+  final coperti = <({double da, double a})>[];
+  for (var j = 0; j < sagome.length; j++) {
+    if (j == indice) continue;
+    final parte = sagome[j].parteInterna(a, b);
+    if (parte != null) coperti.add(parte);
   }
+  coperti.sort((x, y) => x.da.compareTo(y.da));
 
-  final tagli = <({double da, double a})>[];
-  for (final buco in buchi) {
-    var t0 = tDi(buco.da);
-    var t1 = tDi(buco.a);
-    if (t0 > t1) {
-      final scambio = t0;
-      t0 = t1;
-      t1 = scambio;
-    }
-    tagli.add((da: t0.clamp(0.0, 1.0), a: t1.clamp(0.0, 1.0)));
-  }
-  tagli.sort((a, b) => a.da.compareTo(b.da));
-
-  var cursore = 0.0;
-  for (final taglio in tagli) {
-    if (taglio.da > cursore + 0.001) {
-      linee.add(
-        SegmentoContorno(
-          a: inizio + verso * cursore,
-          b: inizio + verso * taglio.da,
-          evidenziato: evidenziato,
-        ),
-      );
-    }
-    if (taglio.a > cursore) cursore = taglio.a;
-  }
-  if (cursore < 0.999) {
+  void aggiungi(double da, double fino) {
+    if ((fino - da) * lunghezza <= _margine * 3) return;
     linee.add(
       SegmentoContorno(
-        a: inizio + verso * cursore,
-        b: fine,
-        evidenziato: evidenziato,
+        a: a + verso * da,
+        b: a + verso * fino,
+        evidenziato: sagome[indice].muro.evidenziato,
       ),
     );
   }
+
+  var cursore = 0.0;
+  for (final parte in coperti) {
+    if (parte.da > cursore) aggiungi(cursore, parte.da);
+    cursore = math.max(cursore, parte.a);
+  }
+  if (cursore < 1) aggiungi(cursore, 1);
 }
+
+double _scalare(Offset a, Offset b) => a.dx * b.dx + a.dy * b.dy;
+
+double _croce(Offset a, Offset b) => a.dx * b.dy - a.dy * b.dx;
+
+/// Vero se le due direzioni sono sulla stessa retta, ma in versi contrari.
+bool _opposti(Offset a, Offset b) =>
+    _croce(a, b).abs() < 0.02 && _scalare(a, b) < 0;
 
 Offset? _interseca(Offset p, Offset d, Offset q, Offset e) {
-  final croce = d.dx * e.dy - d.dy * e.dx;
+  final croce = _croce(d, e);
   if (croce.abs() < 1e-8) return null;
-  final t = ((q.dx - p.dx) * e.dy - (q.dy - p.dy) * e.dx) / croce;
-  return Offset(p.dx + d.dx * t, p.dy + d.dy * t);
-}
-
-({Offset punto, double distanza, double t}) _proietta(
-  Offset p,
-  Offset a,
-  Offset b,
-) {
-  final ab = b - a;
-  final lunghezza2 = ab.dx * ab.dx + ab.dy * ab.dy;
-  if (lunghezza2 == 0) {
-    return (punto: a, distanza: (p - a).distance, t: 0);
-  }
-  var t = ((p.dx - a.dx) * ab.dx + (p.dy - a.dy) * ab.dy) / lunghezza2;
-  t = t.clamp(0.0, 1.0);
-  final punto = Offset(a.dx + ab.dx * t, a.dy + ab.dy * t);
-  return (punto: punto, distanza: (p - punto).distance, t: t);
+  final t = _croce(q - p, e) / croce;
+  return p + d * t;
 }

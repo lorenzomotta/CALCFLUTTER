@@ -1,17 +1,26 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:printing/printing.dart';
 
 import 'campo_giallo_lavagna.dart';
 import 'dati_lavagna.dart';
+import 'finestre_sfondo.dart';
 import 'geometria_lavagna.dart';
+import 'importa_sfondo.dart';
 import 'lavagna_disegno.dart';
+import 'magazzino_sfondi.dart';
+import 'modifica_muro.dart';
 import 'pdf_lavagna.dart';
+import 'sposta_apertura.dart';
 
 enum ModoLavagna {
   disegna,
   muroEsterno,
   muroInterno,
+  modifica,
   punto,
   testo,
   apertura,
@@ -46,9 +55,37 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
   Offset _scartoTesto = Offset.zero;
   bool _testoSpostato = false;
 
+  /// Muro scelto con "Modifica muro" e vertice tenuto dal dito.
+  TrattoLavagna? _trattoScelto;
+  ModificaVertice? _verticePreso;
+  Offset _scartoVertice = Offset.zero;
+  bool _verticeSpostato = false;
+
+  /// Apertura scelta toccando la sua etichetta.
+  AperturaLavagna? _aperturaScelta;
+  AperturaLavagna? _aperturaPresa;
+  SpostamentoApertura? _scorrimentoApertura;
+  bool _aperturaSpostata = false;
+
+  /// Ultimo tocco su un'etichetta, per riconoscere il doppio clic.
+  AperturaLavagna? _aperturaToccata;
+  Duration _momentoTocco = Duration.zero;
+
+  /// Per ogni spostamento di vertici o aperture, come tornare indietro.
+  final List<VoidCallback> _modificheFatte = [];
+
   double _scala = 1;
   Offset _spostamento = Offset.zero;
+
+  /// Foglio su cui si calcolano le posizioni.
   Size _areaTela = Size.zero;
+
+  /// Parte di schermo in cui si vede la lavagna.
+  Size _areaVista = Size.zero;
+  bool _vistaDaAdattare = false;
+
+  ui.Image? _immagineSfondo;
+  bool _importazioneInCorso = false;
 
   final Map<int, Offset> _dita = {};
   Offset? _inizioTocco;
@@ -66,6 +103,12 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     _carica();
   }
 
+  @override
+  void dispose() {
+    _immagineSfondo?.dispose();
+    super.dispose();
+  }
+
   Future<void> _carica() async {
     final archivio = await ArchivioLavagna.caricaElenco();
     if (!mounted) return;
@@ -73,7 +116,148 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
       _archivio = archivio;
       _dati = archivio.schedaAttiva.dati;
       _pronto = true;
+      _vistaDaAdattare = true;
     });
+    await _caricaSfondo();
+  }
+
+  /// Cambia l'immagine e libera la memoria di quella vecchia,
+  /// ma solo dopo che lo schermo ha smesso di usarla.
+  void _cambiaImmagine(ui.Image? nuova) {
+    final vecchia = _immagineSfondo;
+    _immagineSfondo = nuova;
+    if (vecchia == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => vecchia.dispose());
+  }
+
+  void _avvisa(String messaggio) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(messaggio)));
+  }
+
+  /// Rilegge dal magazzino l'immagine della lavagna aperta.
+  Future<void> _caricaSfondo() async {
+    _cambiaImmagine(null);
+    final sfondo = _dati.sfondo;
+    if (sfondo == null) return;
+    try {
+      final bytes = await MagazzinoSfondi.leggi(sfondo.id);
+      if (bytes == null) {
+        _avvisa('Non trovo più l\'immagine di sfondo. Puoi importarla di nuovo.');
+        return;
+      }
+      final immagine = await decodificaSfondo(bytes);
+      // Nel frattempo si può aver aperto un'altra lavagna.
+      if (!mounted || _dati.sfondo?.id != sfondo.id) {
+        immagine.dispose();
+        return;
+      }
+      setState(() => _cambiaImmagine(immagine));
+    } catch (_) {
+      _avvisa('Non riesco ad aprire l\'immagine di sfondo.');
+    }
+  }
+
+  Future<void> _gestisciSfondo() async {
+    if (_importazioneInCorso) return;
+    final sfondo = _dati.sfondo;
+    if (sfondo == null) {
+      await _importaSfondo();
+      return;
+    }
+    final scelta = await mostraOpzioniSfondo(
+      context: context,
+      opacita: sfondo.opacita,
+      onOpacita: (valore) => setState(() => sfondo.opacita = valore),
+    );
+    await _salva();
+    if (!mounted) return;
+    if (scelta == SceltaSfondo.cambia) await _importaSfondo();
+    if (scelta == SceltaSfondo.togli) await _togliSfondo();
+  }
+
+  Future<void> _importaSfondo() async {
+    final dati = _dati;
+    setState(() => _importazioneInCorso = true);
+    try {
+      final scelto = await scegliFileSfondo();
+      if (scelto == null || !mounted) return;
+
+      var bytes = scelto;
+      if (ePdf(scelto)) {
+        final pagine = await pagineDelPdf(scelto);
+        if (pagine.isEmpty) throw const ErroreSfondo('Questo PDF è vuoto.');
+        if (!mounted) return;
+        final pagina = pagine.length == 1
+            ? pagine.first
+            : await scegliPaginaPdf(context: context, pagine: pagine);
+        if (pagina == null) return;
+        bytes = await immagineDaPagina(scelto, pagina);
+      } else if (!eImmagine(scelto)) {
+        throw const ErroreSfondo('Scegli un file JPG, PNG o PDF.');
+      }
+
+      final immagine = await decodificaSfondo(bytes);
+      if (!mounted || !identical(_dati, dati) || _areaVista == Size.zero) {
+        immagine.dispose();
+        return;
+      }
+      final id = nuovoIdLavagna();
+      await MagazzinoSfondi.salva(id, bytes);
+      if (!mounted || !identical(_dati, dati)) {
+        immagine.dispose();
+        await MagazzinoSfondi.elimina(id);
+        return;
+      }
+
+      final vecchio = dati.sfondo;
+      setState(() {
+        // Da adesso il foglio ha una misura fissa: la pianta non si deforma.
+        if (foglioLavagna(dati) == null) {
+          dati.foglioLargo = _areaVista.width;
+          dati.foglioAlto = _areaVista.height;
+        }
+        final foglio = foglioLavagna(dati)!;
+        final posto = posizioneSfondo(
+          immagine: Size(immagine.width.toDouble(), immagine.height.toDouble()),
+          foglio: foglio,
+        );
+        dati.sfondo = SfondoLavagna(
+          id: id,
+          x: posto.left / foglio.width,
+          y: posto.top / foglio.height,
+          larghezza: posto.width / foglio.width,
+          altezza: posto.height / foglio.height,
+          opacita: vecchio?.opacita ?? 0.6,
+        );
+        _cambiaImmagine(immagine);
+        _schedaMisure = false;
+        _vistaDaAdattare = true;
+      });
+      await _salva();
+      if (vecchio != null) await MagazzinoSfondi.elimina(vecchio.id);
+    } on ErroreSfondo catch (errore) {
+      _avvisa(errore.messaggio);
+    } catch (_) {
+      _avvisa('Non riesco a leggere questo file.');
+    } finally {
+      if (mounted) setState(() => _importazioneInCorso = false);
+    }
+  }
+
+  Future<void> _togliSfondo() async {
+    final dati = _dati;
+    final sfondo = dati.sfondo;
+    if (sfondo == null || !await confermaTogliSfondo(context)) return;
+    if (!mounted || !identical(_dati, dati)) return;
+    setState(() {
+      dati.sfondo = null;
+      _cambiaImmagine(null);
+    });
+    await _salva();
+    await MagazzinoSfondi.elimina(sfondo.id);
   }
 
   Future<void> _salva() async {
@@ -93,6 +277,9 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     _spostamento = Offset.zero;
     _lasciaTesto();
     _annullaDisegnoInCorso();
+    _lasciaMuro();
+    _vistaDaAdattare = true;
+    unawaited(_caricaSfondo());
   }
 
   Future<void> _nuovaLavagna() async {
@@ -215,6 +402,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     );
     if (conferma != true || !mounted) return;
 
+    final sfondo = _archivio.schedaAttiva.dati.sfondo;
     setState(() {
       if (_archivio.lavagne.length == 1) {
         _archivio.schedaAttiva.dati = DatiLavagna();
@@ -227,6 +415,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
       }
     });
     await _salva();
+    if (sfondo != null) await MagazzinoSfondi.elimina(sfondo.id);
   }
 
   int get _prossimoNumero {
@@ -261,13 +450,27 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
         ? _telaASchermo(puntoInPixel(candidato, _areaTela))
         : locale;
     final magnete = _puntoMagnetico(localeAggancio);
-    if (!_ortho || magnete.aggancio == null) {
-      return _ortho ? (punto: candidato, aggancio: null) : magnete;
-    }
-    if (sonoOrtho(inizio, magnete.punto, _areaTela)) {
+    if (!_ortho) return magnete;
+    if (magnete.aggancio != null &&
+        sonoOrtho(inizio, magnete.punto, _areaTela)) {
       return magnete;
     }
-    return (punto: candidato, aggancio: null);
+
+    // La calamita porterebbe fuori asse: si va dritti fino al muro vicino.
+    final incrocio = _osnap
+        ? incrocioSullAsse(
+            origine: puntoInPixel(inizio, _areaTela),
+            fine: puntoInPixel(candidato, _areaTela),
+            tratti: _dati.tratti,
+            area: _areaTela,
+            soglia: 22 / _scala,
+          )
+        : null;
+    if (incrocio == null) return (punto: candidato, aggancio: null);
+    return (
+      punto: puntoDaPixel(incrocio, _areaTela),
+      aggancio: AggancioLavagna(punto: incrocio, tipo: TipoAggancio.linea),
+    );
   }
 
   PuntoLavagna _puntoDaTocco(Offset locale, Size area) {
@@ -447,6 +650,189 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     });
   }
 
+  void _lasciaMuro() {
+    _trattoScelto = null;
+    _aperturaScelta = null;
+    _aperturaToccata = null;
+    _modificheFatte.clear();
+  }
+
+  /// Comandi in cui si può prendere l'etichetta di un'apertura.
+  bool get _etichetteAttive {
+    if (_modo == ModoLavagna.apertura) return _primoColpoApertura == null;
+    return _modoDisegno ||
+        _modo == ModoLavagna.modifica ||
+        _modo == ModoLavagna.sposta;
+  }
+
+  AperturaLavagna? _etichettaSottoIlDito(Offset locale) {
+    if (_areaTela == Size.zero) return null;
+    final tela = _schermoATela(locale);
+    for (var i = _dati.aperture.length - 1; i >= 0; i--) {
+      final apertura = _dati.aperture[i];
+      final sigla = preparaSiglaApertura(siglaApertura(_dati.aperture, i));
+      final riquadro = Rect.fromCenter(
+        center: Offset(
+          (apertura.x1 + apertura.x2) / 2 * _areaTela.width,
+          (apertura.y1 + apertura.y2) / 2 * _areaTela.height,
+        ),
+        width: sigla.width,
+        height: sigla.height,
+      ).inflate(8 / _scala);
+      if (riquadro.contains(tela)) return apertura;
+    }
+    return null;
+  }
+
+  /// Vero se il dito è su un'etichetta: allora il tocco è per l'apertura.
+  bool _prendiApertura(Offset locale) {
+    final apertura = _etichetteAttive ? _etichettaSottoIlDito(locale) : null;
+    if (apertura == null) {
+      if (_aperturaScelta != null) setState(() => _aperturaScelta = null);
+      _aperturaToccata = null;
+      return false;
+    }
+    setState(() {
+      _aperturaScelta = apertura;
+      _aperturaPresa = apertura;
+      _aperturaSpostata = false;
+      _scorrimentoApertura = SpostamentoApertura.inizia(
+        apertura: apertura,
+        tratti: _dati.tratti,
+        area: _areaTela,
+      );
+    });
+    return true;
+  }
+
+  void _trascinaApertura(Offset locale) {
+    final scorrimento = _scorrimentoApertura;
+    final inizio = _inizioTocco;
+    if (scorrimento == null || inizio == null) return;
+    final delta = locale - inizio;
+    // Un piccolo tremolio del dito non deve spostare l'apertura.
+    if (!_aperturaSpostata && delta.distance <= 6) return;
+    setState(() {
+      _aperturaSpostata = true;
+      scorrimento.trascina(delta / _scala);
+    });
+  }
+
+  /// Dito alzato: conferma lo spostamento, oppure conta i clic.
+  Future<void> _finisciApertura(PointerEvent evento) async {
+    final apertura = _aperturaPresa!;
+    final scorrimento = _scorrimentoApertura;
+    final spostata = _aperturaSpostata;
+    _aperturaPresa = null;
+    _scorrimentoApertura = null;
+    _aperturaSpostata = false;
+
+    if (spostata && scorrimento != null) {
+      _aperturaToccata = null;
+      _modificheFatte.add(scorrimento.annulla);
+      await _salva();
+      return;
+    }
+
+    final doppio =
+        identical(_aperturaToccata, apertura) &&
+        evento.timeStamp - _momentoTocco < const Duration(milliseconds: 450);
+    if (!doppio) {
+      _aperturaToccata = apertura;
+      _momentoTocco = evento.timeStamp;
+      return;
+    }
+    _aperturaToccata = null;
+    await _modificaApertura(apertura);
+  }
+
+  Future<void> _modificaApertura(AperturaLavagna apertura) async {
+    final dati = await _chiediApertura(esistente: apertura);
+    if (dati == null || !mounted) return;
+    setState(() {
+      apertura
+        ..tipo = dati.tipo
+        ..larghezza = dati.larghezza
+        ..altezza = dati.altezza
+        ..davanzale = dati.davanzale;
+    });
+    await _salva();
+  }
+
+  /// Se il dito è su un vertice del muro scelto, lo prende.
+  void _prendiVertice(Offset locale) {
+    _verticePreso = null;
+    _verticeSpostato = false;
+    final tratto = _trattoScelto;
+    if (tratto == null || _areaTela == Size.zero) return;
+
+    final tela = _schermoATela(locale);
+    final primo = puntoInPixel(tratto.punti.first, _areaTela);
+    final ultimo = puntoInPixel(tratto.punti.last, _areaTela);
+    final prendePrimo = (primo - tela).distance <= (ultimo - tela).distance;
+    final vertice = prendePrimo ? primo : ultimo;
+    if ((vertice - tela).distance * _scala > 32) return;
+
+    _scartoVertice = tela - vertice;
+    _verticePreso = ModificaVertice.inizia(
+      tratto: tratto,
+      primo: prendePrimo,
+      aperture: _dati.aperture,
+      area: _areaTela,
+    );
+  }
+
+  void _spostaVertice(Offset locale) {
+    final preso = _verticePreso;
+    if (preso == null) return;
+    final proposta = preso.proponi(
+      dito: _schermoATela(locale) - _scartoVertice,
+      mantieniDirezione: _ortho,
+      aggancia: _osnap,
+      tratti: _dati.tratti,
+      punti: _dati.punti,
+      sogliaVertice: 28 / _scala,
+      sogliaLinea: 22 / _scala,
+    );
+    setState(() {
+      _verticeSpostato = true;
+      preso.sposta(proposta.punto);
+      _aggancioFine = proposta.agganciato
+          ? AggancioLavagna(punto: proposta.punto, tipo: TipoAggancio.vertice)
+          : null;
+    });
+  }
+
+  /// Dito alzato: conferma lo spostamento, oppure sceglie il muro toccato.
+  Future<void> _finisciModifica(Offset locale, bool unSoloDito) async {
+    final preso = _verticePreso;
+    if (preso != null && _verticeSpostato) {
+      setState(() {
+        _modificheFatte.add(preso.annulla);
+        _verticePreso = null;
+        _verticeSpostato = false;
+        _aggancioFine = null;
+      });
+      await _salva();
+      return;
+    }
+
+    _verticePreso = null;
+    if (!unSoloDito || _inizioTocco == null) return;
+    if ((locale - _inizioTocco!).distance > 12) return;
+    final colpo = _lineaSottoIlDito(locale, _areaTela);
+    setState(() {
+      _trattoScelto = colpo == null ? null : _dati.tratti[colpo.indiceTratto];
+    });
+  }
+
+  int? get _indiceTrattoScelto {
+    final tratto = _trattoScelto;
+    if (tratto == null) return null;
+    final indice = _dati.tratti.indexOf(tratto);
+    return indice < 0 ? null : indice;
+  }
+
   Future<void> _gestisciTocco(Offset locale, Size area) async {
     if (_modo == ModoLavagna.verifica) {
       _verificaPunto(locale, area);
@@ -569,6 +955,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
 
     final tratto = _dati.tratti[colpo.indiceTratto];
     setState(() {
+      _modificheFatte.clear();
       _dati.aperture.add(
         AperturaLavagna(
           x1: primo.punto.dx / area.width,
@@ -587,11 +974,14 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
   }
 
   Future<({String tipo, String larghezza, String altezza, String davanzale})?>
-  _chiediApertura() async {
-    final larghezza = TextEditingController();
-    final altezza = TextEditingController();
-    final davanzale = TextEditingController();
-    var tipo = 'F';
+  _chiediApertura({AperturaLavagna? esistente}) async {
+    final larghezza = TextEditingController(text: esistente?.larghezza);
+    final altezza = TextEditingController(text: esistente?.altezza);
+    final davanzale = TextEditingController(text: esistente?.davanzale);
+    var tipo = esistente?.tipo ?? 'F';
+    final titolo = esistente == null
+        ? 'Apertura nel muro'
+        : 'Proprietà di ${siglaApertura(_dati.aperture, _dati.aperture.indexOf(esistente))}';
 
     final salvato = await showDialog<bool>(
       context: context,
@@ -599,7 +989,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
         return StatefulBuilder(
           builder: (context, aggiorna) {
             return AlertDialog(
-              title: const Text('Apertura nel muro'),
+              title: Text(titolo),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1031,7 +1421,12 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
 
   Future<void> _annullaUltimo() async {
     setState(() {
-      if (_modo == ModoLavagna.misura && _primoPuntoMisura != null) {
+      if (_modificheFatte.isNotEmpty && _primoColpoApertura == null) {
+        // Prima si annullano gli spostamenti di vertici e aperture.
+        _modificheFatte.removeLast()();
+      } else if (_modo == ModoLavagna.modifica) {
+        // Qui non si tolgono muri: non c'è altro da annullare.
+      } else if (_modo == ModoLavagna.misura && _primoPuntoMisura != null) {
         _primoPuntoMisura = null;
       } else if (_modo == ModoLavagna.apertura && _primoColpoApertura != null) {
         _primoColpoApertura = null;
@@ -1063,7 +1458,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
         return AlertDialog(
           title: const Text('Cancella disegno'),
           content: const Text(
-            'Vuoi cancellare disegno, punti, testi, aperture e tabella di questa lavagna?',
+            'Vuoi cancellare disegno, punti, testi, aperture e tabella di questa lavagna? L\'immagine di sfondo, se c\'è, resta.',
           ),
           actions: [
             TextButton(
@@ -1080,7 +1475,12 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     );
     if (conferma != true) return;
     setState(() {
-      _dati = DatiLavagna();
+      _dati = DatiLavagna(
+        sfondo: _dati.sfondo,
+        foglioLargo: _dati.foglioLargo,
+        foglioAlto: _dati.foglioAlto,
+      );
+      _vistaDaAdattare = true;
       _archivio.schedaAttiva.dati = _dati;
       _trattoInCorso.clear();
       _primoPuntoMisura = null;
@@ -1090,6 +1490,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
       _scala = 1;
       _spostamento = Offset.zero;
       _lasciaTesto();
+      _lasciaMuro();
     });
     await _salva();
   }
@@ -1107,6 +1508,15 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
   }
 
   void _annullaDisegnoInCorso() {
+    // Un vertice ancora sotto il dito torna al suo posto.
+    if (_verticeSpostato) _verticePreso?.annulla();
+    _verticePreso = null;
+    _verticeSpostato = false;
+    // Lo stesso vale per un'apertura.
+    if (_aperturaSpostata) _scorrimentoApertura?.annulla();
+    _aperturaPresa = null;
+    _scorrimentoApertura = null;
+    _aperturaSpostata = false;
     _trattoInCorso.clear();
     _aggancioInizio = null;
     _aggancioFine = null;
@@ -1118,6 +1528,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
       _schedaMisure = false;
       _annullaDisegnoInCorso();
       _lasciaTesto();
+      _lasciaMuro();
       if (modo != ModoLavagna.misura) {
         _primoPuntoMisura = null;
       }
@@ -1132,7 +1543,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
 
   void _cambiaZoom(double fattore) {
     if (_areaTela == Size.zero) return;
-    final centro = Offset(_areaTela.width / 2, _areaTela.height / 2);
+    final centro = _areaVista.center(Offset.zero);
     final nuovaScala = limitaScala(_scala * fattore);
     setState(() {
       _spostamento = limitaSpostamento(
@@ -1143,7 +1554,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
           scalaDopo: nuovaScala,
         ),
         scala: nuovaScala,
-        area: _areaTela,
+        area: _areaVista,
         mondo: mondoLavagna(_dati, _areaTela),
       );
       _scala = nuovaScala;
@@ -1151,7 +1562,11 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
   }
 
   void _ripristinaVista() {
-    final vista = vistaLavagna(dati: _dati, area: _areaTela);
+    final vista = vistaLavagna(
+      dati: _dati,
+      area: _areaTela,
+      schermo: _areaVista,
+    );
     setState(() {
       _scala = vista.scala;
       _spostamento = vista.spostamento;
@@ -1184,6 +1599,11 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
       }
       return;
     }
+    if (_modo == ModoLavagna.modifica) {
+      _prendiVertice(evento.localPosition);
+      if (_verticePreso != null) return;
+    }
+    if (_prendiApertura(evento.localPosition)) return;
     if (_modoDisegno) {
       final magnete = _puntoMagnetico(evento.localPosition);
       final punto = magnete.punto;
@@ -1209,12 +1629,27 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
 
     if (_pizzicoAttivo) return;
 
+    if (_aperturaPresa != null) {
+      _trascinaApertura(evento.localPosition);
+      return;
+    }
+
     if (_modoDisegno && _trattoInCorso.length == 2) {
       final fine = _fineLinea(evento.localPosition);
       setState(() {
         _aggancioFine = fine.aggancio;
         _trattoInCorso[1] = fine.punto;
       });
+      return;
+    }
+
+    if (_modo == ModoLavagna.modifica) {
+      if (_verticePreso == null || _inizioTocco == null) return;
+      // Un piccolo tremolio del dito non deve spostare il muro.
+      if (_verticeSpostato ||
+          (evento.localPosition - _inizioTocco!).distance > 6) {
+        _spostaVertice(evento.localPosition);
+      }
       return;
     }
 
@@ -1231,7 +1666,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
         _spostamento = limitaSpostamento(
           spostamento: _spostamento + evento.delta,
           scala: _scala,
-          area: _areaTela,
+          area: _areaVista,
           mondo: mondoLavagna(_dati, _areaTela),
         );
       });
@@ -1262,6 +1697,11 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
       return;
     }
 
+    if (_aperturaPresa != null) {
+      await _finisciApertura(evento);
+      return;
+    }
+
     if (_modo == ModoLavagna.testo) {
       final testo = _testoPreso;
       final spostato = _testoSpostato;
@@ -1274,6 +1714,11 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
       if (!unSoloDito || _inizioTocco == null) return;
       if ((posizione - _inizioTocco!).distance > 12) return;
       await _gestisciToccoTesto(posizione, _areaTela);
+      return;
+    }
+
+    if (_modo == ModoLavagna.modifica) {
+      await _finisciModifica(posizione, unSoloDito);
       return;
     }
 
@@ -1331,7 +1776,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
       _spostamento = limitaSpostamento(
         spostamento: spostato,
         scala: nuovaScala,
-        area: _areaTela,
+        area: _areaVista,
         mondo: mondoLavagna(_dati, _areaTela),
       );
     });
@@ -1365,6 +1810,7 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
     );
 
     setState(() {
+      _modificheFatte.clear();
       _dati.tratti.add(
         TrattoLavagna(punti: [partenza, arrivo], tipo: _tipoDisegno),
       );
@@ -1380,7 +1826,15 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
   Future<void> _salvaPdf() async {
     try {
       final nome = _archivio.schedaAttiva.nome;
-      final bytes = await creaPdfLavagna(nome: nome, dati: _dati);
+      final sfondo = _dati.sfondo;
+      final bytes = await creaPdfLavagna(
+        nome: nome,
+        dati: _dati,
+        area: _areaTela,
+        immagineSfondo: sfondo == null
+            ? null
+            : await MagazzinoSfondi.leggi(sfondo.id),
+      );
       await Printing.sharePdf(bytes: bytes, filename: nomeFilePdf(nome));
     } catch (_) {
       if (!mounted) return;
@@ -1420,11 +1874,21 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
         return 'Trascina il muro esterno, quello più largo.';
       case ModoLavagna.muroInterno:
         return 'Trascina il muro interno, quello più stretto.';
+      case ModoLavagna.modifica:
+        if (_trattoScelto == null) {
+          return 'Tocca il muro da modificare.';
+        }
+        return _ortho
+            ? 'Trascina un cerchio per allungare o accorciare il muro.'
+            : 'Trascina un cerchio: il muro può anche girare.';
       case ModoLavagna.punto:
         return 'Tocca per mettere un punto. Tocca un punto per cambiarlo.';
       case ModoLavagna.testo:
         return 'Tocca per scrivere. Tocca un testo per modificarlo. Trascinalo per spostarlo.';
       case ModoLavagna.apertura:
+        if (_aperturaScelta != null) {
+          return 'Trascina l\'etichetta per spostarla. Doppio clic per le proprietà.';
+        }
         return _primoColpoApertura == null
             ? 'Tocca il muro in un punto, poi nell\'altro.'
             : 'Ora tocca il secondo punto sullo stesso muro.';
@@ -1703,6 +2167,13 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
                         children: [
                           _tela(),
                           if (_modo == ModoLavagna.verifica) _popupVerifica(),
+                          if (_importazioneInCorso)
+                            const Positioned(
+                              left: 8,
+                              right: 8,
+                              top: 4,
+                              child: LinearProgressIndicator(),
+                            ),
                         ],
                       ),
                     ),
@@ -1724,6 +2195,8 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
         return 'Muro esterno';
       case ModoLavagna.muroInterno:
         return 'Muro interno';
+      case ModoLavagna.modifica:
+        return 'Modifica muro';
       case ModoLavagna.punto:
         return 'Punto';
       case ModoLavagna.testo:
@@ -1801,6 +2274,16 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
                         onTap: () {
                           Navigator.pop(context);
                           _cambiaModo(ModoLavagna.muroInterno);
+                        },
+                      ),
+                      _voceComando(
+                        nome: 'Modifica muro',
+                        icona: Icons.open_in_full,
+                        colore: const Color(0xFF9E5A00),
+                        attivo: _modo == ModoLavagna.modifica,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _cambiaModo(ModoLavagna.modifica);
                         },
                       ),
                       _voceComando(
@@ -1884,6 +2367,16 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
                         },
                       ),
                       const Divider(),
+                      _voceComando(
+                        nome: 'Sfondo',
+                        icona: Icons.image,
+                        colore: const Color(0xFF00796B),
+                        attivo: _dati.sfondo != null,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _gestisciSfondo();
+                        },
+                      ),
                       _voceComando(
                         nome: _ortho ? 'ORTHO acceso' : 'ORTHO spento',
                         icona: Icons.border_horizontal,
@@ -2004,6 +2497,12 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
                 modo: ModoLavagna.muroInterno,
               ),
               _bottoneModo(
+                tooltip: 'Modifica muro',
+                icona: Icons.open_in_full,
+                colore: const Color(0xFF9E5A00),
+                modo: ModoLavagna.modifica,
+              ),
+              _bottoneModo(
                 tooltip: 'Punto',
                 icona: Icons.place,
                 colore: const Color(0xFF1565C0),
@@ -2098,6 +2597,13 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
                 onPressed: _ripristinaVista,
               ),
               _bottoneIcona(
+                tooltip: 'Sfondo',
+                icona: Icons.image,
+                colore: const Color(0xFF00796B),
+                attivo: _dati.sfondo != null,
+                onPressed: _pronto ? _gestisciSfondo : null,
+              ),
+              _bottoneIcona(
                 tooltip: 'PDF',
                 icona: Icons.picture_as_pdf,
                 colore: const Color(0xFFB71C1C),
@@ -2152,8 +2658,22 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
       child: LayoutBuilder(
         builder: (context, vincoli) {
-          final area = Size(vincoli.maxWidth, vincoli.maxHeight);
-          _areaTela = area;
+          _areaVista = Size(vincoli.maxWidth, vincoli.maxHeight);
+          final foglio = foglioLavagna(_dati);
+          _areaTela = foglio ?? _areaVista;
+          if (_vistaDaAdattare) {
+            _vistaDaAdattare = false;
+            // Con un foglio fisso la pianta parte tutta visibile.
+            if (foglio != null) {
+              final vista = vistaLavagna(
+                dati: _dati,
+                area: foglio,
+                schermo: _areaVista,
+              );
+              _scala = vista.scala;
+              _spostamento = vista.spostamento;
+            }
+          }
           return DecoratedBox(
             decoration: BoxDecoration(
               color: Colors.white,
@@ -2179,7 +2699,18 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
                       tipoInCorso: _tipoDisegno,
                       scala: _scala,
                       spostamento: _spostamento,
+                      sfondo: _dati.sfondo,
+                      immagineSfondo: _immagineSfondo,
+                      foglio: foglio,
                       testoSelezionato: _testoPreso,
+                      aperturaSelezionata: _aperturaScelta,
+                      lineaEvidenziata: _indiceTrattoScelto,
+                      maniglie: _trattoScelto == null
+                          ? const []
+                          : [
+                              _trattoScelto!.punti.first,
+                              _trattoScelto!.punti.last,
+                            ],
                       puntoSelezionato:
                           _primoPuntoMisura?.numero ?? _puntoVerifica,
                       puntiCollegati: _modo == ModoLavagna.verifica
@@ -2380,7 +2911,10 @@ class _PaginaLavagnaState extends State<PaginaLavagna> {
   }
 
   Future<void> _eliminaApertura(int indice) async {
-    setState(() => _dati.aperture.removeAt(indice));
+    setState(() {
+      _modificheFatte.clear();
+      _dati.aperture.removeAt(indice);
+    });
     await _salva();
   }
 

@@ -14,6 +14,5 @@ class ColoriCalcolatrice {
   static const displayTesto = Color(0xFF39FF14);
   static const testoScuro = Color(0xFF222222);
   static const testoChiaro = Color(0xFFFFFFFF);
-  static const bordoTasto = Color(0xFF3A3A3A);
   static const nastroSfondo = Color(0xFFFFF8E1);
 }

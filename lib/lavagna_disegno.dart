@@ -1,6 +1,9 @@
+import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'dati_lavagna.dart';
+import 'geometria_lavagna.dart';
 import 'raccordi_muri.dart';
 
 /// Prepara il testo libero. La grandezza resta quella della lavagna:
@@ -23,6 +26,21 @@ TextPainter preparaTestoLavagna(
   )..layout();
 }
 
+/// Prepara l'etichetta dell'apertura, per esempio F1.
+TextPainter preparaSiglaApertura(String sigla, {Color colore = Colors.black}) {
+  return TextPainter(
+    text: TextSpan(
+      text: sigla,
+      style: TextStyle(
+        color: colore,
+        fontSize: 11,
+        fontWeight: FontWeight.w800,
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+}
+
 /// Disegna linee, muri, punti numerati e testi liberi sulla lavagna.
 class PittoreLavagna extends CustomPainter {
   PittoreLavagna({
@@ -36,10 +54,22 @@ class PittoreLavagna extends CustomPainter {
     this.tipoInCorso = TipoTratto.linea,
     this.puntoSelezionato,
     this.testoSelezionato,
+    this.aperturaSelezionata,
     this.lineaEvidenziata,
     this.agganci = const [],
+    this.maniglie = const [],
     this.puntiCollegati = const {},
+    this.sfondo,
+    this.immagineSfondo,
+    this.foglio,
   });
+
+  /// Pianta sotto il disegno, con la sua immagine già caricata.
+  final SfondoLavagna? sfondo;
+  final ui.Image? immagineSfondo;
+
+  /// Misura fissa del foglio. Se manca, vale la grandezza dello schermo.
+  final Size? foglio;
 
   final List<TrattoLavagna> tratti;
   final List<PuntoNumerato> punti;
@@ -51,16 +81,23 @@ class PittoreLavagna extends CustomPainter {
   final Offset spostamento;
   final int? puntoSelezionato;
   final TestoLavagna? testoSelezionato;
+  final AperturaLavagna? aperturaSelezionata;
   final int? lineaEvidenziata;
   final List<PuntoLavagna> agganci;
+
+  /// Vertici del muro scelto, da trascinare con il dito.
+  final List<PuntoLavagna> maniglie;
   final Set<int> puntiCollegati;
 
   @override
-  void paint(Canvas canvas, Size size) {
+  void paint(Canvas canvas, Size schermo) {
+    final size = foglio ?? schermo;
     canvas.save();
-    canvas.clipRect(Offset.zero & size);
+    canvas.clipRect(Offset.zero & schermo);
     canvas.translate(spostamento.dx, spostamento.dy);
     canvas.scale(scala);
+    // Lo sfondo passa dallo stesso zoom dei muri, quindi restano allineati.
+    _disegnaSfondo(canvas, size);
 
     final penna = Paint()
       ..color = Colors.black
@@ -171,6 +208,19 @@ class PittoreLavagna extends CustomPainter {
       );
     }
 
+    for (final maniglia in maniglie) {
+      final centro = Offset(maniglia.x * size.width, maniglia.y * size.height);
+      canvas.drawCircle(centro, 9 / scala, Paint()..color = Colors.white);
+      canvas.drawCircle(
+        centro,
+        9 / scala,
+        Paint()
+          ..color = const Color(0xFFE65100)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3 / scala,
+      );
+    }
+
     final segno = Paint()
       ..color = const Color(0xFFE65100)
       ..style = PaintingStyle.stroke
@@ -185,6 +235,20 @@ class PittoreLavagna extends CustomPainter {
     }
 
     canvas.restore();
+  }
+
+  void _disegnaSfondo(Canvas canvas, Size size) {
+    final dati = sfondo;
+    final immagine = immagineSfondo;
+    if (dati == null || immagine == null) return;
+    canvas.drawImageRect(
+      immagine,
+      Offset.zero & Size(immagine.width.toDouble(), immagine.height.toDouble()),
+      rettangoloSfondo(dati, size),
+      Paint()
+        ..color = Color.fromRGBO(0, 0, 0, dati.opacita.clamp(0.0, 1.0))
+        ..filterQuality = FilterQuality.medium,
+    );
   }
 
   void _disegnaTratto(
@@ -230,11 +294,14 @@ class PittoreLavagna extends CustomPainter {
       ..lineTo(inizio.dx - normale.dx, inizio.dy - normale.dy)
       ..close();
 
+    final colore = identical(apertura, aperturaSelezionata)
+        ? const Color(0xFFE65100)
+        : Colors.black;
     canvas.drawPath(rettangolo, Paint()..color = Colors.white);
     canvas.drawPath(
       rettangolo,
       Paint()
-        ..color = Colors.black
+        ..color = colore
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.4 / scala,
     );
@@ -243,17 +310,7 @@ class PittoreLavagna extends CustomPainter {
       (inizio.dx + fine.dx) / 2,
       (inizio.dy + fine.dy) / 2,
     );
-    final testo = TextPainter(
-      text: TextSpan(
-        text: sigla,
-        style: const TextStyle(
-          color: Colors.black,
-          fontSize: 11,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
+    final testo = preparaSiglaApertura(sigla, colore: colore);
     testo.paint(
       canvas,
       Offset(centro.dx - testo.width / 2, centro.dy - testo.height / 2),

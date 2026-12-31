@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'colori_calcolatrice.dart';
+import 'effetto_rilievo.dart';
 
 /// Un tasto della calcolatrice, con colore e testo personalizzabili.
 class PulsanteCalcolatrice extends StatelessWidget {
@@ -26,36 +27,27 @@ class PulsanteCalcolatrice extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.all(3),
-      child: Material(
-        color: colore,
-        elevation: 1.5,
-        shadowColor: Colors.black54,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(4),
-          side: const BorderSide(color: ColoriCalcolatrice.bordoTasto, width: 1),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(4),
-          onTap: () {
-            HapticFeedback.selectionClick();
-            onPremuto();
-          },
-          onLongPress: onPressioneLunga == null
-              ? null
-              : () {
-                  HapticFeedback.mediumImpact();
-                  onPressioneLunga!();
-                },
-          child: Center(
-            child: Text(
-              testo,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: coloreTesto,
-                fontSize: dimensioneTesto,
-                fontWeight: FontWeight.w700,
-                height: 1,
-              ),
+      child: EffettoRilievo(
+        colore: colore,
+        onPremuto: () {
+          HapticFeedback.selectionClick();
+          onPremuto();
+        },
+        onPressioneLunga: onPressioneLunga == null
+            ? null
+            : () {
+                HapticFeedback.mediumImpact();
+                onPressioneLunga!();
+              },
+        child: Center(
+          child: Text(
+            testo,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: coloreTesto,
+              fontSize: dimensioneTesto,
+              fontWeight: FontWeight.w700,
+              height: 1,
             ),
           ),
         ),

@@ -7,12 +7,21 @@ import 'motore_calcolo.dart';
 import 'pagina_lavagna.dart';
 import 'pagina_rai.dart';
 import 'pulsante_calcolatrice.dart';
+import 'pulsante_intestazione.dart';
 
 class VoceNastro {
-  VoceNastro({required this.espressione, required this.risultato});
+  VoceNastro({
+    required this.espressione,
+    required this.risultato,
+    String? formula,
+  }) : formula = formula ?? espressione;
 
+  /// Testo che si legge nel nastro.
   final String espressione;
   final String risultato;
+
+  /// Espressione da rimettere nella casella quando si tocca la riga.
+  final String formula;
 }
 
 /// Schermata principale: riproduce la calcolatrice dell'immagine.
@@ -70,15 +79,32 @@ class _PaginaCalcolatriceState extends State<PaginaCalcolatrice> {
     _display = MotoreCalcolo.formatta(valore, _decimali);
   }
 
+  /// Parte di testo selezionata. Senza cursore si lavora in fondo.
+  ({int inizio, int fine}) get _cursore {
+    final scelta = _espressione.selection;
+    final fondo = _espressione.text.length;
+    if (!scelta.isValid) return (inizio: fondo, fine: fondo);
+    return (inizio: scelta.start, fine: scelta.end);
+  }
+
+  /// Cambia l'espressione e mette il cursore nel punto indicato.
+  void _scrivi(String testo, int cursore) {
+    _espressione.value = TextEditingValue(
+      text: testo,
+      selection: TextSelection.collapsed(offset: cursore),
+    );
+  }
+
   void _inserisci(String pezzo) {
     setState(() {
       if (_appenaCalcolato && _eInizioNuovoCalcolo(pezzo)) {
         _espressione.text = '';
       }
       _appenaCalcolato = false;
-      _espressione.text += pezzo;
-      _espressione.selection = TextSelection.collapsed(
-        offset: _espressione.text.length,
+      final (:inizio, :fine) = _cursore;
+      _scrivi(
+        _espressione.text.replaceRange(inizio, fine, pezzo),
+        inizio + pezzo.length,
       );
       _anteprima();
     });
@@ -114,10 +140,9 @@ class _PaginaCalcolatriceState extends State<PaginaCalcolatrice> {
         _aggiornaDisplayDaNumero(0);
         return;
       }
-      _espressione.text = _espressione.text.substring(
-        0,
-        _espressione.text.length - 1,
-      );
+      var (:inizio, :fine) = _cursore;
+      if (inizio == fine && inizio > 0) inizio--;
+      _scrivi(_espressione.text.replaceRange(inizio, fine, ''), inizio);
       _appenaCalcolato = false;
       _anteprima();
     });
@@ -170,9 +195,9 @@ class _PaginaCalcolatriceState extends State<PaginaCalcolatrice> {
     if (valore == null) {
       return;
     }
-    // Se l'espressione finisce con un numero, aggiunge il simbolo %.
+    // Se prima del cursore c'è un numero, aggiunge il simbolo %.
     // Il motore poi interpreta 200+10% come 220.
-    final testo = _espressione.text.trim();
+    final testo = _espressione.text.substring(0, _cursore.inizio).trim();
     if (testo.isNotEmpty && RegExp(r'[0-9)]$').hasMatch(testo)) {
       _inserisci('%');
       return;
@@ -197,6 +222,7 @@ class _PaginaCalcolatriceState extends State<PaginaCalcolatrice> {
     final fattore = 1 + (_aliquotaIva / 100);
     final nuovo = _ivaAggiungi ? valore * fattore : valore / fattore;
     final modo = _ivaAggiungi ? '+IVA' : 'scorporo IVA';
+    final formula = _formulaIva(valore);
     setState(() {
       _nastro.insert(
         0,
@@ -204,12 +230,29 @@ class _PaginaCalcolatriceState extends State<PaginaCalcolatrice> {
           espressione:
               '$modo ${_aliquotaIva.toStringAsFixed(0)}% di ${MotoreCalcolo.formatta(valore, _decimali)}',
           risultato: MotoreCalcolo.formatta(nuovo, _decimali),
+          formula: formula,
         ),
       );
       _espressione.text = MotoreCalcolo.valorePerEspressione(nuovo, _decimali);
       _aggiornaDisplayDaNumero(nuovo);
       _appenaCalcolato = true;
     });
+  }
+
+  /// Scrive il calcolo dell'IVA come espressione che si può modificare.
+  /// Esempi: 100+22% per aggiungerla, 122÷1,22 per scorporarla.
+  String _formulaIva(double valore) {
+    var base = _espressione.text.trim();
+    if (base.isEmpty) {
+      base = MotoreCalcolo.valorePerEspressione(valore, _decimali);
+    }
+    if (!RegExp(r'^[0-9,.]+$').hasMatch(base)) base = '($base)';
+    if (_ivaAggiungi) return '$base+${_aliquotaIva.toStringAsFixed(0)}%';
+    final divisore = MotoreCalcolo.valorePerEspressione(
+      1 + _aliquotaIva / 100,
+      2,
+    );
+    return '$base÷$divisore';
   }
 
   Future<void> _scegliIva() async {
@@ -314,11 +357,13 @@ class _PaginaCalcolatriceState extends State<PaginaCalcolatrice> {
     setState(() => _memoria = 0);
   }
 
+  /// Rimette nella casella il calcolo di quella riga, pronto da modificare.
   void _riusaDalNastro(VoceNastro voce) {
     setState(() {
-      _espressione.text = voce.risultato.replaceAll('.', '');
+      _scrivi(voce.formula, voce.formula.length);
+      // Le cifre nuove si aggiungono, non cancellano l'espressione.
+      _appenaCalcolato = false;
       _anteprima();
-      _appenaCalcolato = true;
     });
   }
 
@@ -362,90 +407,46 @@ class _PaginaCalcolatriceState extends State<PaginaCalcolatrice> {
         children: [
           Row(
             children: [
-              Material(
-                color: ColoriCalcolatrice.arancio,
-                borderRadius: BorderRadius.circular(4),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(4),
-                  onTap: () => setState(() => _mostraNastro = !_mostraNastro),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.arrow_back, color: Colors.white, size: 16),
-                        SizedBox(width: 4),
-                        Text(
-                          'Mostra/nascondi Nastro',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Material(
-                color: const Color(0xFF0066CC),
-                borderRadius: BorderRadius.circular(4),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(4),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const PaginaRai()),
-                    );
-                  },
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    child: Text(
-                      'RAI',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                ),
+              PulsanteIntestazione.icona(
+                Icons.history,
+                colore: ColoriCalcolatrice.arancio,
+                suggerimento: _mostraNastro
+                    ? 'Nascondi nastro'
+                    : 'Mostra nastro',
+                abbassato: _mostraNastro,
+                onPremuto: () => setState(() => _mostraNastro = !_mostraNastro),
               ),
               const SizedBox(width: 6),
-              Material(
-                color: const Color(0xFF2E7D32),
-                borderRadius: BorderRadius.circular(4),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(4),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const PaginaLavagna()),
-                    );
-                  },
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    child: Text(
-                      'RILIEVO',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                ),
+              PulsanteIntestazione.testo(
+                'RAI',
+                colore: const Color(0xFF0066CC),
+                onPremuto: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const PaginaRai()),
+                  );
+                },
               ),
-              const Spacer(),
-              const Text(
-                'Decimali:',
-                style: TextStyle(
-                  fontSize: 14,
-                  color: ColoriCalcolatrice.testoScuro,
+              const SizedBox(width: 6),
+              PulsanteIntestazione.testo(
+                'RILIEVO',
+                colore: const Color(0xFF2E7D32),
+                onPremuto: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const PaginaLavagna()),
+                  );
+                },
+              ),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'Decimali:',
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: ColoriCalcolatrice.testoScuro,
+                  ),
                 ),
               ),
               const SizedBox(width: 6),
@@ -548,7 +549,7 @@ class _PaginaCalcolatriceState extends State<PaginaCalcolatrice> {
         textInputAction: TextInputAction.done,
         inputFormatters: [
           FilteringTextInputFormatter.allow(
-            RegExp(r'[0-9,\.\+\-\*\/xX×÷:()% ]'),
+            RegExp(r'[0-9,\.\+\-−\*\/xX×÷:()% ]'),
           ),
         ],
         style: const TextStyle(fontSize: 18),

@@ -5,6 +5,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import 'dati_lavagna.dart';
+import 'geometria_lavagna.dart';
 import 'raccordi_muri.dart';
 
 /// Nome del file PDF, senza caratteri che il telefono non accetta.
@@ -14,9 +15,14 @@ String nomeFilePdf(String nome) {
 }
 
 /// Crea un foglio A4 verticale: 2/3 lavagna e 1/3 misure.
+/// [area] è la misura della lavagna sullo schermo: serve a tenere le stesse
+/// proporzioni anche nel PDF.
+/// [immagineSfondo] è il file JPG o PNG della pianta, se c'è.
 Future<Uint8List> creaPdfLavagna({
   required String nome,
   required DatiLavagna dati,
+  required Size area,
+  Uint8List? immagineSfondo,
 }) async {
   final regolare = pw.Font.ttf(
     await rootBundle.load('assets/fonts/Roboto-Regular.ttf'),
@@ -54,6 +60,9 @@ Future<Uint8List> creaPdfLavagna({
       pageFormat: PdfPageFormat.a4,
       margin: const pw.EdgeInsets.all(margine),
       build: (context) {
+        final sfondo = immagineSfondo == null || dati.sfondo == null
+            ? null
+            : PdfImage.file(context.document, bytes: immagineSfondo);
         return pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
@@ -76,7 +85,9 @@ Future<Uint8List> creaPdfLavagna({
                     canvas,
                     size,
                     dati,
+                    area,
                     medio.getFont(context),
+                    sfondo,
                   );
                 },
               ),
@@ -312,13 +323,21 @@ class _Riquadro {
   double get altezza => math.max(maxY - minY, 0.12);
 }
 
-_Riquadro _riquadro(DatiLavagna dati) {
+/// Rapporto tra altezza e larghezza della lavagna: serve a non deformarla.
+/// Il foglio fisso, se c'è, vale più della misura dello schermo.
+double _aspetto(DatiLavagna dati, Size area) {
+  final foglio = foglioLavagna(dati) ?? area;
+  return foglio.isEmpty ? 1 : foglio.height / foglio.width;
+}
+
+_Riquadro _riquadro(DatiLavagna dati, double aspetto) {
   double? minX;
   double? minY;
   double? maxX;
   double? maxY;
 
-  void aggiungi(double x, double y) {
+  void aggiungi(double x, double yFoglio) {
+    final y = yFoglio * aspetto;
     minX = minX == null ? x : math.min(minX!, x);
     minY = minY == null ? y : math.min(minY!, y);
     maxX = maxX == null ? x : math.max(maxX!, x);
@@ -343,6 +362,12 @@ _Riquadro _riquadro(DatiLavagna dati) {
     aggiungi(apertura.x2, apertura.y2);
   }
 
+  final sfondo = dati.sfondo;
+  if (sfondo != null) {
+    aggiungi(sfondo.x, sfondo.y);
+    aggiungi(sfondo.x + sfondo.larghezza, sfondo.y + sfondo.altezza);
+  }
+
   if (minX == null) {
     return const _Riquadro(minX: 0, minY: 0, maxX: 1, maxY: 1);
   }
@@ -360,9 +385,13 @@ void _disegnaLavagna(
   PdfGraphics canvas,
   PdfPoint size,
   DatiLavagna dati,
+  Size area,
   PdfFont font,
+  PdfImage? immagineSfondo,
 ) {
-  final riquadro = _riquadro(dati);
+  final aspetto = _aspetto(dati, area);
+  final foglio = foglioLavagna(dati);
+  final riquadro = _riquadro(dati, aspetto);
   const bordo = 8.0;
   final areaLarga = size.x - bordo * 2;
   final areaAlta = size.y - bordo * 2;
@@ -377,9 +406,33 @@ void _disegnaLavagna(
 
   PdfPoint punto(double x, double y) {
     final sx = sinistra + (x - riquadro.minX) * scala;
-    final syAlto = alto + (y - riquadro.minY) * scala;
+    final syAlto = alto + (y * aspetto - riquadro.minY) * scala;
     // Nel PDF l'origine è in basso: si ribalta la y della lavagna.
     return PdfPoint(sx, size.y - syAlto);
+  }
+
+  /// Con un foglio fisso il muro ha lo stesso spessore che si vede
+  /// sulla pianta. Altrimenti resta quello solito del PDF.
+  double spessoreMuro(double sulloSchermo) {
+    if (foglio == null) return sulloSchermo >= 14 ? 7.0 : 4.0;
+    return sulloSchermo * scala / foglio.width;
+  }
+
+  final sfondo = dati.sfondo;
+  if (sfondo != null && immagineSfondo != null) {
+    final bassoSinistra = punto(sfondo.x, sfondo.y + sfondo.altezza);
+    final altoDestra = punto(sfondo.x + sfondo.larghezza, sfondo.y);
+    canvas
+      ..saveContext()
+      ..setGraphicState(PdfGraphicState(opacity: sfondo.opacita))
+      ..drawImage(
+        immagineSfondo,
+        bassoSinistra.x,
+        bassoSinistra.y,
+        altoDestra.x - bassoSinistra.x,
+        altoDestra.y - bassoSinistra.y,
+      )
+      ..restoreContext();
   }
 
   canvas
@@ -407,7 +460,7 @@ void _disegnaLavagna(
   final segmentiMuro = <({Offset inizio, Offset fine, double spessore})>[];
   for (final tratto in dati.tratti) {
     if (tratto.tipo == TipoTratto.linea || tratto.punti.length < 2) continue;
-    final spesso = tratto.tipo == TipoTratto.muroEsterno ? 7.0 : 4.0;
+    final spesso = spessoreMuro(spessoreTratto(tratto.tipo));
     for (var i = 0; i < tratto.punti.length - 1; i++) {
       final a = punto(tratto.punti[i].x, tratto.punti[i].y);
       final b = punto(tratto.punti[i + 1].x, tratto.punti[i + 1].y);
@@ -421,7 +474,8 @@ void _disegnaLavagna(
   canvas
     ..setStrokeColor(PdfColors.black)
     ..setLineWidth(1.2);
-  for (final pezzo in contornoMuriDaSegmenti(segmentiMuro)) {
+  // Nel PDF i muri sono più sottili: serve una portata minima per unirli.
+  for (final pezzo in contornoMuriDaSegmenti(segmentiMuro, portataMinima: 10)) {
     canvas
       ..moveTo(pezzo.a.dx, pezzo.a.dy)
       ..lineTo(pezzo.b.dx, pezzo.b.dy)
@@ -430,7 +484,7 @@ void _disegnaLavagna(
 
   for (var i = 0; i < dati.aperture.length; i++) {
     final apertura = dati.aperture[i];
-    final spesso = apertura.spessore >= 14 ? 7.0 : 4.0;
+    final spesso = spessoreMuro(apertura.spessore);
     _disegnaAperturaPdf(
       canvas,
       punto(apertura.x1, apertura.y1),

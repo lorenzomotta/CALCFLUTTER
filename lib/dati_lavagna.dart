@@ -228,6 +228,50 @@ class MisuraLavagna {
   }
 }
 
+/// Immagine sotto il disegno, per esempio la pianta di un appartamento.
+/// Qui ci sono solo posizione e trasparenza: l'immagine è salvata a parte.
+/// Usa le stesse proporzioni dei muri, così restano sempre allineati.
+class SfondoLavagna {
+  SfondoLavagna({
+    required this.id,
+    required this.x,
+    required this.y,
+    required this.larghezza,
+    required this.altezza,
+    this.opacita = 0.6,
+  });
+
+  final String id;
+  final double x;
+  final double y;
+  final double larghezza;
+  final double altezza;
+
+  /// 1 è pieno, vicino a 0 è quasi invisibile.
+  double opacita;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'x': x,
+    'y': y,
+    'larghezza': larghezza,
+    'altezza': altezza,
+    'opacita': opacita,
+  };
+
+  static SfondoLavagna? fromJson(Map<String, dynamic>? json) {
+    if (json == null) return null;
+    return SfondoLavagna(
+      id: json['id'] as String,
+      x: (json['x'] as num).toDouble(),
+      y: (json['y'] as num).toDouble(),
+      larghezza: (json['larghezza'] as num).toDouble(),
+      altezza: (json['altezza'] as num).toDouble(),
+      opacita: (json['opacita'] as num?)?.toDouble() ?? 0.6,
+    );
+  }
+}
+
 /// Tutto quello che si salva della lavagna.
 class DatiLavagna {
   DatiLavagna({
@@ -236,6 +280,9 @@ class DatiLavagna {
     List<MisuraLavagna>? misure,
     List<TestoLavagna>? testi,
     List<AperturaLavagna>? aperture,
+    this.sfondo,
+    this.foglioLargo,
+    this.foglioAlto,
   }) : tratti = tratti ?? [],
        punti = punti ?? [],
        misure = misure ?? [],
@@ -247,8 +294,18 @@ class DatiLavagna {
   final List<MisuraLavagna> misure;
   final List<TestoLavagna> testi;
   final List<AperturaLavagna> aperture;
+  SfondoLavagna? sfondo;
+
+  /// Misura fissa del foglio, decisa quando si importa uno sfondo.
+  /// Così la pianta non si deforma se cambia lo schermo.
+  /// Se manca, il foglio è grande come lo schermo.
+  double? foglioLargo;
+  double? foglioAlto;
 
   Map<String, dynamic> toJson() => {
+    if (sfondo != null) 'sfondo': sfondo!.toJson(),
+    if (foglioLargo != null) 'foglioLargo': foglioLargo,
+    if (foglioAlto != null) 'foglioAlto': foglioAlto,
     'tratti': tratti.map((tratto) => tratto.toJson()).toList(),
     'punti': punti.map((punto) => punto.toJson()).toList(),
     'misure': misure.map((misura) => misura.toJson()).toList(),
@@ -264,6 +321,9 @@ class DatiLavagna {
     final apertureJson = json['aperture'] as List<dynamic>? ?? [];
 
     return DatiLavagna(
+      sfondo: SfondoLavagna.fromJson(json['sfondo'] as Map<String, dynamic>?),
+      foglioLargo: (json['foglioLargo'] as num?)?.toDouble(),
+      foglioAlto: (json['foglioAlto'] as num?)?.toDouble(),
       tratti: trattiJson.map(TrattoLavagna.fromJson).toList(),
       punti: puntiJson
           .map((punto) => PuntoNumerato.fromJson(punto as Map<String, dynamic>))
