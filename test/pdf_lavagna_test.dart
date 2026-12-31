@@ -61,6 +61,9 @@ void main() {
     expect(String.fromCharCodes(bytes.take(4)), '%PDF');
     expect(bytes.length, greaterThan(1000));
     expect(nomeFilePdf('Cucina'), 'Cucina.pdf');
+    expect(raggioPuntoPdf(500), 9);
+    expect(raggioPuntoPdf(160), lessThan(raggioPuntoPdf(500)));
+    expect(raggioPuntoPdf(80), 4.5);
 
     final file = File('build/prova-lavagna.pdf');
     await file.parent.create(recursive: true);

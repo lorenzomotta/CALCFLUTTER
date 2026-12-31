@@ -145,9 +145,69 @@ void main() {
 
     expect(await xFinale(), closeTo(200, 1));
 
-    await tester.tap(find.byTooltip('Modifica muro'));
+    await tester.tap(find.byTooltip('Modifica'));
     await tester.pumpAndSettle();
-    expect(find.text('Tocca il muro da modificare.'), findsOneWidget);
+    expect(find.text('Tocca la linea o il muro da modificare.'), findsOneWidget);
+    await tester.tapAt(angolo + const Offset(120, 60));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Trascina un cerchio'), findsOneWidget);
+
+    await tester.timedDragFrom(
+      angolo + const Offset(200, 60),
+      const Offset(100, 0),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pumpAndSettle();
+    expect(await xFinale(), closeTo(300, 1));
+
+    await tester.tap(find.byTooltip('Annulla'));
+    await tester.pumpAndSettle();
+    expect(await trattiSalvati(), hasLength(1));
+    expect(await xFinale(), closeTo(200, 1));
+  });
+
+  testWidgets('si sceglie una linea, si trascina il vertice e si annulla', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const AppCalcolatrice());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RILIEVO'));
+    await tester.pumpAndSettle();
+
+    final tela = find.byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter is PittoreLavagna,
+    );
+    final angolo = tester.getRect(tela).topLeft;
+    final larga = tester.getRect(tela).width;
+
+    await tester.tap(find.byTooltip('Disegna'));
+    await tester.pumpAndSettle();
+    await tester.timedDragFrom(
+      angolo + const Offset(40, 60),
+      const Offset(160, 0),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pumpAndSettle();
+
+    Future<List> trattiSalvati() async {
+      final prefs = await SharedPreferences.getInstance();
+      final archivio =
+          jsonDecode(prefs.getString('lavagne_rilievo')!)
+              as Map<String, dynamic>;
+      final scheda = (archivio['lavagne'] as List).first as Map;
+      return (scheda['dati'] as Map)['tratti'] as List;
+    }
+
+    Future<double> xFinale() async {
+      final punti = ((await trattiSalvati()).single as Map)['punti'] as List;
+      return ((punti.last as Map)['x'] as num).toDouble() * larga;
+    }
+
+    expect(await xFinale(), closeTo(200, 1));
+
+    await tester.tap(find.byTooltip('Modifica'));
+    await tester.pumpAndSettle();
     await tester.tapAt(angolo + const Offset(120, 60));
     await tester.pumpAndSettle();
     expect(find.textContaining('Trascina un cerchio'), findsOneWidget);

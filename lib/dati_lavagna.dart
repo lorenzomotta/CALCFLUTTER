@@ -79,19 +79,50 @@ double spessoreTratto(TipoTratto tipo) {
   }
 }
 
+/// Spessore vero proposto se il muro non ne ha ancora uno.
+/// Esterno 30 cm, interno 10 cm.
+double spessoreMetriPredefinito(TipoTratto tipo) {
+  switch (tipo) {
+    case TipoTratto.muroEsterno:
+      return 0.30;
+    case TipoTratto.muroInterno:
+      return 0.10;
+    case TipoTratto.linea:
+      return 0;
+  }
+}
+
+/// Scrive i metri con la virgola, come le altre misure: 0,30.
+String testoSpessoreMetri(double metri) {
+  return metri.toStringAsFixed(2).replaceAll('.', ',');
+}
+
+/// Legge 0,30 oppure 0.30. Se il testo non va bene, torna null.
+double? leggiSpessoreMetri(String testo) {
+  final pulito = testo.trim().replaceAll(',', '.');
+  final valore = double.tryParse(pulito);
+  if (valore == null || valore <= 0) return null;
+  return valore;
+}
+
 /// Una linea oppure un muro, fatto di punti.
 class TrattoLavagna {
   TrattoLavagna({
     required this.punti,
     this.tipo = TipoTratto.linea,
+    this.spessoreMetri,
   });
 
   List<PuntoLavagna> punti;
   TipoTratto tipo;
 
+  /// Spessore vero del muro, in metri. Manca sulle linee e sui muri vecchi.
+  double? spessoreMetri;
+
   Map<String, dynamic> toJson() => {
     'tipo': testoTipoTratto(tipo),
     'punti': punti.map((punto) => punto.toJson()).toList(),
+    if (spessoreMetri != null) 'spessoreMetri': spessoreMetri,
   };
 
   factory TrattoLavagna.fromJson(dynamic json) {
@@ -108,6 +139,7 @@ class TrattoLavagna {
     final puntiJson = mappa['punti'] as List<dynamic>? ?? [];
     return TrattoLavagna(
       tipo: tipoTrattoDaTesto(mappa['tipo'] as String?),
+      spessoreMetri: (mappa['spessoreMetri'] as num?)?.toDouble(),
       punti: puntiJson
           .map((punto) => PuntoLavagna.fromJson(punto as Map<String, dynamic>))
           .toList(),

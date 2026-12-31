@@ -109,17 +109,32 @@ COME SI USA
   Tieni premuto il dito sull'icona per leggere il nome.
   Sul computer basta passare il mouse.
   Disegna: trascina il dito. La linea viene dritta, dall'inizio alla fine.
+  Se due linee si toccano, l'angolo si chiude da solo.
   Muro esterno: trascina un muro largo, per i muri esterni.
   Muro interno: trascina un muro più stretto, per i muri interni.
   Se due muri si toccano, l'angolo si chiude da solo.
+  Modifica: tocca una linea o un muro. Poi trascina un cerchio
+  per allungarlo, accorciarlo o, se ORTHO è spento, anche girarlo.
   Se ingrandisci o rimpicciolisci, anche la larghezza del muro cambia.
+  Spessore: tocca uno o più muri, poi premi Scrivi spessore.
+  Scrivi i metri con la virgola, per esempio 0,30.
+  Tocca di nuovo un muro per toglierlo dalla scelta.
+  Le linee del comando Disegna non si scelgono.
+  Se il muro non ha ancora uno spessore, propone 0,30 per i muri
+  esterni e 0,10 per quelli interni. Sul disegno i muri restano
+  larghi come adesso: lo spessore vero resta salvato sul rilievo.
   ORTHO è acceso all'inizio: la linea resta solo orizzontale o verticale.
   Tocca di nuovo l'icona ORTHO per spegnerlo e disegnare anche in diagonale.
   Se parti o arrivi vicino a un vertice, a un punto o a una linea, si aggancia da sola.
   Il quadratino arancione mostra il punto di aggancio.
   OSNAP è acceso all'inizio. Tocca di nuovo l'icona per spegnere l'aggancio.
   Punto: tocca la lavagna per mettere un numero.
-  Tocca un punto già messo per cambiare numero o eliminarlo.
+  Se tocchi vicino a uno spigolo vero del muro o dell'apertura, il punto si aggancia da solo.
+  Non si aggancia al centro del muro.
+  Tocca un punto già messo, proprio sul cerchio, per cambiare numero o eliminarlo.
+  Si possono mettere punti vicini, per esempio sui due spigoli di un'apertura.
+  Non serve ingrandire: il tocco vicino al cerchio mette un punto nuovo.
+  Tieni premuto un punto e trascinalo per spostarlo.
   Testo: tocca la lavagna e scrivi una nota.
   Tocca un testo per modificarlo o eliminarlo.
   Trascina un testo per spostarlo.
@@ -153,6 +168,25 @@ COME SI USA
   In alto c'è la lavagna, adattata allo spazio.
   In basso ci sono le righe delle misure.
   Poi il telefono ti fa scegliere dove salvare o condividere il file.
+  DXF: salva la pianta in metri, da aprire in un programma CAD.
+  Lo schizzo dice la forma. Le misure della tabella dicono le lunghezze vere.
+  Le misure vanno da vertice interno a vertice interno, non dal centro del muro.
+  I muri escono con lo spessore scritto con il comando Spessore.
+  Se un muro non ha ancora lo spessore, usa 0,30 per l'esterno e 0,10 per l'interno.
+  Serve almeno una misura tra due punti.
+  Se non ci sono diagonali, chiede se considerare tutti i muri in ortogonale.
+  I muri i cui punti non hanno diagonali restano comunque orizzontali o verticali.
+  Anche dopo aver aggiunto muri interni, i muri in ortogonale restano dritti.
+  I punti vicini restano distinti, uno per lato del muro.
+  Se un gruppo di misure è staccato, torna sul muro già misurato.
+  Le aperture restano dentro il muro.
+  I centri dei punti restano sui vertici, come nel rilievo.
+  Salva file: salva la lavagna aperta in un file .rilievo.
+  Nel file ci sono disegno, punti, misure, testi, aperture, spessori
+  e, se c'è, anche la pianta di sfondo.
+  Poi puoi mandarlo a un altro telefono o computer.
+  Apri file: scegli un file .rilievo e lo apre in una lavagna nuova.
+  Le altre lavagne restano come sono.
   Tutto resta salvato sul telefono.
 
 COME RICOMPILARE L'APK DOPO UNA MODIFICA

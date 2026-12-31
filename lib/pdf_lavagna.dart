@@ -6,6 +6,7 @@ import 'package:pdf/widgets.dart' as pw;
 
 import 'dati_lavagna.dart';
 import 'geometria_lavagna.dart';
+import 'raccordi_linee.dart';
 import 'raccordi_muri.dart';
 
 /// Nome del file PDF, senza caratteri che il telefono non accetta.
@@ -13,6 +14,11 @@ String nomeFilePdf(String nome) {
   final pulito = nome.replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ').trim();
   return '${pulito.isEmpty ? 'Lavagna' : pulito}.pdf';
 }
+
+/// Grandezza del pallino di un punto nel PDF.
+/// Se il rilievo è grande, [scala] è piccola e il punto si rimpicciolisce
+/// insieme al disegno, così non copre muri e linee. Resta comunque leggibile.
+double raggioPuntoPdf(double scala) => (scala * 0.018).clamp(4.5, 9.0).toDouble();
 
 /// Crea un foglio A4 verticale: 2/3 lavagna e 1/3 misure.
 /// [area] è la misura della lavagna sullo schermo: serve a tenere le stesse
@@ -443,18 +449,35 @@ void _disegnaLavagna(
     ..setStrokeColor(PdfColors.black)
     ..setLineWidth(1.2);
 
+  final trattiLinea = <TrattoLavagna>[];
+  final segmentiLinea = <({Offset inizio, Offset fine, bool evidenziato})>[];
   for (final tratto in dati.tratti) {
-    if (tratto.punti.length < 2) continue;
-    if (tratto.tipo == TipoTratto.linea) {
-      canvas.setLineWidth(1.6);
-      final primo = punto(tratto.punti.first.x, tratto.punti.first.y);
-      canvas.moveTo(primo.x, primo.y);
-      for (final pezzo in tratto.punti.skip(1)) {
-        final prossimo = punto(pezzo.x, pezzo.y);
-        canvas.lineTo(prossimo.x, prossimo.y);
-      }
-      canvas.strokePath();
+    if (tratto.tipo != TipoTratto.linea || tratto.punti.length < 2) continue;
+    trattiLinea.add(tratto);
+    for (var i = 0; i < tratto.punti.length - 1; i++) {
+      final a = punto(tratto.punti[i].x, tratto.punti[i].y);
+      final b = punto(tratto.punti[i + 1].x, tratto.punti[i + 1].y);
+      segmentiLinea.add((
+        inizio: Offset(a.x, a.y),
+        fine: Offset(b.x, b.y),
+        evidenziato: false,
+      ));
     }
+  }
+  canvas.setLineWidth(1.6);
+  // Nel PDF le linee si uniscono come sullo schermo.
+  final lineePronte = raccordaSegmentiLinea(segmentiLinea, portataMinima: 10);
+  var indiceLinea = 0;
+  for (final tratto in trattiLinea) {
+    final pezzi = tratto.punti.length - 1;
+    final primo = lineePronte[indiceLinea].a;
+    canvas.moveTo(primo.dx, primo.dy);
+    for (var i = 0; i < pezzi; i++) {
+      final fine = lineePronte[indiceLinea + i].b;
+      canvas.lineTo(fine.dx, fine.dy);
+    }
+    canvas.strokePath();
+    indiceLinea += pezzi;
   }
 
   final segmentiMuro = <({Offset inizio, Offset fine, double spessore})>[];
@@ -495,7 +518,7 @@ void _disegnaLavagna(
     );
   }
 
-  const raggio = 9.0;
+  final raggio = raggioPuntoPdf(scala);
   for (final puntoLavagna in dati.punti) {
     final centro = punto(puntoLavagna.x, puntoLavagna.y);
     canvas
@@ -503,12 +526,13 @@ void _disegnaLavagna(
       ..drawEllipse(centro.x, centro.y, raggio, raggio)
       ..fillPath()
       ..setStrokeColor(PdfColors.white)
-      ..setLineWidth(1.2)
+      ..setLineWidth(math.max(0.6, raggio * 0.13))
       ..drawEllipse(centro.x, centro.y, raggio, raggio)
       ..strokePath();
 
     final testo = '${puntoLavagna.numero}';
-    final corpo = testo.length > 2 ? 7.0 : 9.0;
+    // Il numero sta dentro il pallino, anche quando il punto è piccolo.
+    final corpo = testo.length > 2 ? raggio * 0.78 : raggio;
     final metriche = font.stringMetrics(testo);
     final larghezza = metriche.advanceWidth * corpo;
     canvas

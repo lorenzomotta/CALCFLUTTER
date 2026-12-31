@@ -168,6 +168,7 @@ List<SegmentoContorno> contornoMuri({
   required List<TrattoLavagna> tratti,
   required Size area,
   int? evidenziato,
+  Set<int> evidenziati = const {},
   List<PuntoLavagna>? inCorso,
   TipoTratto tipoInCorso = TipoTratto.linea,
   double Function(TipoTratto tipo)? spessoreDi,
@@ -193,7 +194,7 @@ List<SegmentoContorno> contornoMuri({
   }
 
   for (var i = 0; i < tratti.length; i++) {
-    aggiungi(tratti[i], i == evidenziato);
+    aggiungi(tratti[i], i == evidenziato || evidenziati.contains(i));
   }
   if (inCorso != null && tipoInCorso != TipoTratto.linea) {
     aggiungi(TrattoLavagna(punti: inCorso, tipo: tipoInCorso), false);

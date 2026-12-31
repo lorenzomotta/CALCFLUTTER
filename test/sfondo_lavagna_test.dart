@@ -156,9 +156,10 @@ void main() {
       posto.center.dx / foglio.width,
       posto.center.dy / foglio.height,
     );
-    final origine = tester.getTopLeft(tela);
     await tester.tap(find.byTooltip('Punto'));
     await tester.pumpAndSettle();
+    // Dopo Punto il testo di aiuto può spostare la tela: si ricalcola l'origine.
+    final origine = tester.getTopLeft(tela);
     await tester.tapAt(
       origine + sulloSchermo(centroFoglio.dx, centroFoglio.dy),
     );

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'dati_lavagna.dart';
+import 'raccordi_muri.dart';
 
 /// Zoom minimo e massimo. Sono larghi, così il rilievo può crescere.
 const double scalaMinimaLavagna = 0.05;
@@ -326,6 +327,8 @@ class AggancioLavagna {
 
 /// Cerca il vertice o la linea più vicini al dito.
 /// Il vertice vince, anche se il dito è vicino pure alla linea.
+/// Con [spigoliDeiMuri] i punti si agganciano agli spigoli veri
+/// del muro e delle aperture, non al centro.
 AggancioLavagna? trovaAggancio({
   required Offset tocco,
   required List<TrattoLavagna> tratti,
@@ -333,6 +336,8 @@ AggancioLavagna? trovaAggancio({
   required Size area,
   required double sogliaVertice,
   required double sogliaLinea,
+  List<AperturaLavagna> aperture = const [],
+  bool spigoliDeiMuri = false,
 }) {
   Offset? vertice;
   var distanzaVertice = sogliaVertice;
@@ -345,9 +350,26 @@ AggancioLavagna? trovaAggancio({
     }
   }
 
-  for (final tratto in tratti) {
-    for (final punto in tratto.punti) {
-      consideraVertice(puntoInPixel(punto, area));
+  if (spigoliDeiMuri) {
+    for (final verticeMuro in _verticiContorno(tratti, area)) {
+      consideraVertice(verticeMuro);
+    }
+    for (final tratto in tratti) {
+      if (tratto.tipo != TipoTratto.linea) continue;
+      for (final punto in tratto.punti) {
+        consideraVertice(puntoInPixel(punto, area));
+      }
+    }
+    for (final apertura in aperture) {
+      for (final angolo in _angoliApertura(apertura, area)) {
+        consideraVertice(angolo);
+      }
+    }
+  } else {
+    for (final tratto in tratti) {
+      for (final punto in tratto.punti) {
+        consideraVertice(puntoInPixel(punto, area));
+      }
     }
   }
   for (final punto in punti) {
@@ -358,6 +380,18 @@ AggancioLavagna? trovaAggancio({
     return AggancioLavagna(punto: vertice!, tipo: TipoAggancio.vertice);
   }
 
+  if (spigoliDeiMuri) {
+    final bordo = _bordoPiuVicino(
+      tocco: tocco,
+      tratti: tratti,
+      aperture: aperture,
+      area: area,
+      soglia: sogliaLinea,
+    );
+    if (bordo == null) return null;
+    return AggancioLavagna(punto: bordo, tipo: TipoAggancio.linea);
+  }
+
   final linea = lineaPiuVicina(
     tratti: tratti,
     tocco: tocco,
@@ -366,6 +400,78 @@ AggancioLavagna? trovaAggancio({
   );
   if (linea == null) return null;
   return AggancioLavagna(punto: linea.punto, tipo: TipoAggancio.linea);
+}
+
+/// Spigoli veri dei muri, quelli che si vedono sul disegno.
+List<Offset> _verticiContorno(List<TrattoLavagna> tratti, Size area) {
+  final visti = <String>{};
+  final vertici = <Offset>[];
+  for (final pezzo in contornoMuri(tratti: tratti, area: area)) {
+    for (final punto in [pezzo.a, pezzo.b]) {
+      final chiave = '${punto.dx.toStringAsFixed(2)}:${punto.dy.toStringAsFixed(2)}';
+      if (visti.add(chiave)) vertici.add(punto);
+    }
+  }
+  return vertici;
+}
+
+/// I quattro angoli del rettangolo dell'apertura.
+List<Offset> _angoliApertura(AperturaLavagna apertura, Size area) {
+  final inizio = Offset(apertura.x1 * area.width, apertura.y1 * area.height);
+  final fine = Offset(apertura.x2 * area.width, apertura.y2 * area.height);
+  final direzione = fine - inizio;
+  final lunghezza = direzione.distance;
+  if (lunghezza == 0) return const [];
+  final normale =
+      Offset(-direzione.dy, direzione.dx) / lunghezza * (apertura.spessore / 2);
+  return [
+    inizio + normale,
+    fine + normale,
+    fine - normale,
+    inizio - normale,
+  ];
+}
+
+/// Bordo del muro, della linea o dell'apertura più vicino al dito.
+Offset? _bordoPiuVicino({
+  required Offset tocco,
+  required List<TrattoLavagna> tratti,
+  required List<AperturaLavagna> aperture,
+  required Size area,
+  required double soglia,
+}) {
+  Offset? migliore;
+  var distanza = soglia;
+
+  void considera(Offset a, Offset b) {
+    final sopra = proiettaSuSegmento(tocco, a, b);
+    if (sopra.distanza <= distanza) {
+      distanza = sopra.distanza;
+      migliore = sopra.punto;
+    }
+  }
+
+  for (final pezzo in contornoMuri(tratti: tratti, area: area)) {
+    considera(pezzo.a, pezzo.b);
+  }
+  for (final tratto in tratti) {
+    if (tratto.tipo != TipoTratto.linea || tratto.punti.length < 2) continue;
+    for (var i = 0; i < tratto.punti.length - 1; i++) {
+      considera(
+        puntoInPixel(tratto.punti[i], area),
+        puntoInPixel(tratto.punti[i + 1], area),
+      );
+    }
+  }
+  for (final apertura in aperture) {
+    final angoli = _angoliApertura(apertura, area);
+    if (angoli.length < 4) continue;
+    considera(angoli[0], angoli[1]);
+    considera(angoli[1], angoli[2]);
+    considera(angoli[2], angoli[3]);
+    considera(angoli[3], angoli[0]);
+  }
+  return migliore;
 }
 
 /// Prolunga la linea da [origine] a [fine] e cerca dove incrocia l'asse

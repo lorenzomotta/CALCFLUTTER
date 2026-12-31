@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'dati_lavagna.dart';
 import 'geometria_lavagna.dart';
+import 'raccordi_linee.dart';
 import 'raccordi_muri.dart';
 
 /// Prepara il testo libero. La grandezza resta quella della lavagna:
@@ -56,6 +57,7 @@ class PittoreLavagna extends CustomPainter {
     this.testoSelezionato,
     this.aperturaSelezionata,
     this.lineaEvidenziata,
+    this.trattiEvidenziati = const {},
     this.agganci = const [],
     this.maniglie = const [],
     this.puntiCollegati = const {},
@@ -83,9 +85,12 @@ class PittoreLavagna extends CustomPainter {
   final TestoLavagna? testoSelezionato;
   final AperturaLavagna? aperturaSelezionata;
   final int? lineaEvidenziata;
+
+  /// Più muri accesi insieme, per esempio quando si sceglie lo spessore.
+  final Set<int> trattiEvidenziati;
   final List<PuntoLavagna> agganci;
 
-  /// Vertici del muro scelto, da trascinare con il dito.
+  /// Vertici della linea o del muro scelto, da trascinare con il dito.
   final List<PuntoLavagna> maniglie;
   final Set<int> puntiCollegati;
 
@@ -113,25 +118,20 @@ class PittoreLavagna extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
 
-    for (var i = 0; i < tratti.length; i++) {
-      if (tratti[i].tipo != TipoTratto.linea) continue;
-      _disegnaTratto(
-        canvas,
-        size,
-        tratti[i],
-        evidenziato: i == lineaEvidenziata,
-        penna: penna,
-        pennaEvidenziata: pennaEvidenziata,
-      );
-    }
-    if (trattoInCorso.isNotEmpty && tipoInCorso == TipoTratto.linea) {
-      _disegnaTratto(
-        canvas,
-        size,
-        TrattoLavagna(punti: trattoInCorso, tipo: tipoInCorso),
-        evidenziato: false,
-        penna: penna,
-        pennaEvidenziata: pennaEvidenziata,
+    // Le linee vicine si allungano da sole, così l'angolo resta chiuso.
+    final linee = lineeRaccordate(
+      tratti: tratti,
+      area: size,
+      evidenziato: lineaEvidenziata,
+      evidenziati: trattiEvidenziati,
+      inCorso: trattoInCorso,
+      tipoInCorso: tipoInCorso,
+    );
+    for (final pezzo in linee) {
+      canvas.drawLine(
+        pezzo.a,
+        pezzo.b,
+        pezzo.evidenziato ? pennaEvidenziata : penna,
       );
     }
 
@@ -139,6 +139,7 @@ class PittoreLavagna extends CustomPainter {
       tratti: tratti,
       area: size,
       evidenziato: lineaEvidenziata,
+      evidenziati: trattiEvidenziati,
       inCorso: trattoInCorso,
       tipoInCorso: tipoInCorso,
     );
@@ -249,27 +250,6 @@ class PittoreLavagna extends CustomPainter {
         ..color = Color.fromRGBO(0, 0, 0, dati.opacita.clamp(0.0, 1.0))
         ..filterQuality = FilterQuality.medium,
     );
-  }
-
-  void _disegnaTratto(
-    Canvas canvas,
-    Size size,
-    TrattoLavagna tratto, {
-    required bool evidenziato,
-    required Paint penna,
-    required Paint pennaEvidenziata,
-  }) {
-    if (tratto.punti.length < 2) return;
-
-    final percorso = Path()
-      ..moveTo(
-        tratto.punti.first.x * size.width,
-        tratto.punti.first.y * size.height,
-      );
-    for (final punto in tratto.punti.skip(1)) {
-      percorso.lineTo(punto.x * size.width, punto.y * size.height);
-    }
-    canvas.drawPath(percorso, evidenziato ? pennaEvidenziata : penna);
   }
 
   /// Rettangolo dentro lo spessore del muro, con la sigla al centro.

@@ -97,6 +97,68 @@ void main() {
     expect(aggancio.punto.dy, closeTo(100, 0.001));
   });
 
+  test('il punto si aggancia allo spigolo vero del muro', () {
+    final muro = TrattoLavagna(
+      tipo: TipoTratto.muroEsterno,
+      punti: [
+        PuntoLavagna(x: 0.1, y: 0.5),
+        PuntoLavagna(x: 0.9, y: 0.5),
+      ],
+    );
+    // Centro del muro a y=100, mezzo spessore 9: lo spigolo sta a y=91.
+    final aggancio = trovaAggancio(
+      tocco: const Offset(22, 90),
+      tratti: [muro],
+      punti: const [],
+      area: area,
+      sogliaVertice: 28,
+      sogliaLinea: 22,
+      spigoliDeiMuri: true,
+    );
+
+    expect(aggancio, isNotNull);
+    expect(aggancio!.tipo, TipoAggancio.vertice);
+    expect(aggancio.punto.dy, isNot(closeTo(100, 0.5)));
+    expect((aggancio.punto.dy - 91).abs() < 1 || (aggancio.punto.dy - 109).abs() < 1, isTrue);
+  });
+
+  test('il punto si aggancia allo spigolo dell apertura, non al centro', () {
+    final muro = TrattoLavagna(
+      tipo: TipoTratto.muroEsterno,
+      punti: [
+        PuntoLavagna(x: 0.1, y: 0.5),
+        PuntoLavagna(x: 0.9, y: 0.5),
+      ],
+    );
+    final apertura = AperturaLavagna(
+      x1: 0.4,
+      y1: 0.5,
+      x2: 0.6,
+      y2: 0.5,
+      spessore: 18,
+      tipo: 'F',
+      larghezza: '1,20',
+      altezza: '1,50',
+      davanzale: '0,90',
+    );
+    // Spalla sinistra sul centro: (80, 100). Spigolo vero: (80, 91).
+    final aggancio = trovaAggancio(
+      tocco: const Offset(80, 92),
+      tratti: [muro],
+      punti: const [],
+      area: area,
+      sogliaVertice: 28,
+      sogliaLinea: 22,
+      aperture: [apertura],
+      spigoliDeiMuri: true,
+    );
+
+    expect(aggancio, isNotNull);
+    expect(aggancio!.tipo, TipoAggancio.vertice);
+    expect(aggancio.punto.dx, closeTo(80, 0.5));
+    expect(aggancio.punto.dy, closeTo(91, 0.5));
+  });
+
   test('con ORTHO la linea diventa orizzontale o verticale', () {
     final inizio = PuntoLavagna(x: 0.2, y: 0.3);
     final piuLarga = puntoOrtho(

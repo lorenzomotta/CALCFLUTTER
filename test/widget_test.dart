@@ -1,9 +1,9 @@
 import 'dart:convert';
 
 import 'package:calcolo_flutter/dati_lavagna.dart';
+import 'package:calcolo_flutter/dxf_lavagna.dart';
 import 'package:calcolo_flutter/lavagna_disegno.dart';
 import 'package:calcolo_flutter/main.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -184,6 +184,9 @@ void main() {
     expect(find.byTooltip('Disegna'), findsOneWidget);
     expect(find.byTooltip('Punto'), findsOneWidget);
     expect(find.byTooltip('PDF'), findsOneWidget);
+    expect(find.byTooltip('DXF'), findsOneWidget);
+    expect(find.byTooltip('Salva file'), findsOneWidget);
+    expect(find.byTooltip('Apri file'), findsOneWidget);
     expect(find.text('Disegno'), findsOneWidget);
 
     await apriSchedaMisure(tester);
@@ -305,6 +308,54 @@ void main() {
     expect(primo['y'], isNot(secondo['y']));
   });
 
+  testWidgets('tenendo premuto un punto lo si trascina', (tester) async {
+    await tester.pumpWidget(const AppCalcolatrice());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RILIEVO'));
+    await tester.pumpAndSettle();
+
+    final tela = find.byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter is PittoreLavagna,
+    );
+    final area = tester.getRect(tela);
+    final dove = area.topLeft + const Offset(80, 90);
+
+    await tester.tap(find.byTooltip('Punto'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(dove);
+    await tester.pumpAndSettle();
+
+    Future<Map> primoPunto() async {
+      final prefs = await SharedPreferences.getInstance();
+      return (lavagnaSalvata(prefs)['punti'] as List).first as Map;
+    }
+
+    final prima = await primoPunto();
+    final xPrima = (prima['x'] as num).toDouble();
+    final yPrima = (prima['y'] as num).toDouble();
+
+    final gesto = await tester.startGesture(dove);
+    await tester.pump(const Duration(milliseconds: 500));
+    await gesto.moveBy(const Offset(90, 40));
+    await tester.pump();
+    await gesto.up();
+    await tester.pumpAndSettle();
+
+    final dopo = await primoPunto();
+    expect((dopo['x'] as num).toDouble(), isNot(closeTo(xPrima, 0.02)));
+    expect((dopo['y'] as num).toDouble(), isNot(closeTo(yPrima, 0.02)));
+
+    await tester.tap(find.byTooltip('Annulla'));
+    await tester.pumpAndSettle();
+    final annullato = await primoPunto();
+    expect((annullato['x'] as num).toDouble(), closeTo(xPrima, 0.001));
+    expect((annullato['y'] as num).toDouble(), closeTo(yPrima, 0.001));
+
+    await tester.tapAt(dove);
+    await tester.pumpAndSettle();
+    expect(find.text('Numero del punto'), findsOneWidget);
+  });
+
   testWidgets('toccando due punti si compila la riga e si chiede la distanza', (
     tester,
   ) async {
@@ -359,9 +410,21 @@ void main() {
     await tester.pumpAndSettle();
 
     // Vale anche toccando prima il punto 2 e poi il punto 1.
-    await tester.tapAt(area.topLeft + const Offset(160, 180));
+    // La tela può essersi spostata: si ricalcola dove sono i punti.
+    final telaOra = tester.getRect(tela);
+    final puntiOra = lavagnaSalvata(await SharedPreferences.getInstance())['punti'] as List;
+    Offset dovePunto(int indice) {
+      final punto = puntiOra[indice] as Map<String, dynamic>;
+      return telaOra.topLeft +
+          Offset(
+            (punto['x'] as num).toDouble() * telaOra.width,
+            (punto['y'] as num).toDouble() * telaOra.height,
+          );
+    }
+
+    await tester.tapAt(dovePunto(1));
     await tester.pumpAndSettle();
-    await tester.tapAt(area.topLeft + const Offset(40, 40));
+    await tester.tapAt(dovePunto(0));
     await tester.pumpAndSettle();
 
     expect(find.text('Distanza tra 2 e 1'), findsOneWidget);
@@ -696,6 +759,242 @@ void main() {
     expect(dati.tratti.single.punti.length, 2);
   });
 
+  testWidgets('si può scrivere lo spessore di uno o più muri', (tester) async {
+    await tester.pumpWidget(const AppCalcolatrice());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RILIEVO'));
+    await tester.pumpAndSettle();
+
+    final tela = find.byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter is PittoreLavagna,
+    );
+    final area = tester.getRect(tela);
+
+    await tester.tap(find.byTooltip('Muro esterno'));
+    await tester.pumpAndSettle();
+    await tester.timedDragFrom(
+      area.topLeft + const Offset(30, 40),
+      const Offset(140, 0),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Muro interno'));
+    await tester.pumpAndSettle();
+    await tester.timedDragFrom(
+      area.topLeft + const Offset(30, 90),
+      const Offset(140, 0),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Disegna'));
+    await tester.pumpAndSettle();
+    await tester.timedDragFrom(
+      area.topLeft + const Offset(30, 140),
+      const Offset(140, 0),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Spessore'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Tocca uno o più muri. Tocca di nuovo per toglierli.'),
+      findsOneWidget,
+    );
+    expect(find.text('Scrivi spessore'), findsOneWidget);
+
+    // Dopo Spessore il pulsante occupa spazio: si ricalcola la tela.
+    final areaSpessore = tester.getRect(tela);
+
+    await tester.tapAt(areaSpessore.topLeft + const Offset(100, 140));
+    await tester.pumpAndSettle();
+    expect(find.text('Tocca un muro, non una linea.'), findsOneWidget);
+    await tester.tapAt(areaSpessore.topLeft + const Offset(100, 40));
+    await tester.pumpAndSettle();
+    await tester.tapAt(areaSpessore.topLeft + const Offset(100, 90));
+    await tester.pumpAndSettle();
+    expect(find.text('2 muri scelti. Premi Scrivi spessore.'), findsOneWidget);
+
+    await tester.tap(find.text('Scrivi spessore'));
+    await tester.pumpAndSettle();
+    expect(find.text('Spessore di 2 muri'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '0,30');
+    await tester.tap(find.text('Salva'));
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    final tratti = lavagnaSalvata(prefs)['tratti'] as List;
+    expect((tratti[0] as Map)['spessoreMetri'], closeTo(0.30, 0.0001));
+    expect((tratti[1] as Map)['spessoreMetri'], closeTo(0.30, 0.0001));
+    expect((tratti[2] as Map).containsKey('spessoreMetri'), isFalse);
+  });
+
+  testWidgets('il punto si aggancia allo spigolo del muro', (tester) async {
+    await tester.pumpWidget(const AppCalcolatrice());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RILIEVO'));
+    await tester.pumpAndSettle();
+
+    final tela = find.byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter is PittoreLavagna,
+    );
+    final area = tester.getRect(tela);
+
+    await tester.tap(find.byTooltip('Muro esterno'));
+    await tester.pumpAndSettle();
+    await tester.timedDragFrom(
+      area.topLeft + const Offset(40, 60),
+      const Offset(140, 0),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pumpAndSettle();
+
+    final prefsMuro = await SharedPreferences.getInstance();
+    final muro = puntiTrattoSalvato(
+      (lavagnaSalvata(prefsMuro)['tratti'] as List).first,
+    );
+    final spigolo = muro.first as Map<String, dynamic>;
+
+    await tester.tap(find.byTooltip('Punto'));
+    await tester.pumpAndSettle();
+    final areaPunto = tester.getRect(tela);
+    // Il dito è vicino allo spigolo, non proprio sopra.
+    await tester.tapAt(areaPunto.topLeft + const Offset(50, 70));
+    await tester.pumpAndSettle();
+
+    var prefs = await SharedPreferences.getInstance();
+    var punto = (lavagnaSalvata(prefs)['punti'] as List).single as Map;
+    // Lo spigolo vero non sta sul centro del muro.
+    expect(punto['y'], isNot(closeTo(spigolo['y'] as num, 0.005)));
+    final dx = ((punto['x'] as num) - (spigolo['x'] as num)).abs();
+    final dy = ((punto['y'] as num) - (spigolo['y'] as num)).abs();
+    expect(dx, lessThan(0.05));
+    expect(dy, lessThan(0.08));
+
+    await tester.tap(find.byTooltip('OSNAP'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(areaPunto.topLeft + const Offset(170, 70));
+    await tester.pumpAndSettle();
+
+    prefs = await SharedPreferences.getInstance();
+    punto = (lavagnaSalvata(prefs)['punti'] as List).last as Map;
+    final fine = muro.last as Map<String, dynamic>;
+    expect(punto['x'], isNot(closeTo(fine['x'] as num, 0.01)));
+  });
+
+  testWidgets('si possono mettere due punti vicini', (tester) async {
+    await tester.pumpWidget(const AppCalcolatrice());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RILIEVO'));
+    await tester.pumpAndSettle();
+
+    final tela = find.byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter is PittoreLavagna,
+    );
+    await tester.tap(find.byTooltip('Punto'));
+    await tester.pumpAndSettle();
+    final area = tester.getRect(tela);
+
+    await tester.tapAt(area.topLeft + const Offset(80, 90));
+    await tester.pumpAndSettle();
+    // Vicino al primo punto, ma non sopra il cerchio: deve nascere il punto 2.
+    await tester.tapAt(area.topLeft + const Offset(104, 90));
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    final punti = lavagnaSalvata(prefs)['punti'] as List;
+    expect(punti.length, 2);
+    expect(find.text('Numero del punto'), findsNothing);
+
+    // Toccando proprio il primo cerchio si può ancora cambiare il punto.
+    await tester.tapAt(area.topLeft + const Offset(80, 90));
+    await tester.pumpAndSettle();
+    expect(find.text('Numero del punto'), findsOneWidget);
+  });
+
+  testWidgets('il DXF chiede almeno una misura', (tester) async {
+    await tester.pumpWidget(const AppCalcolatrice());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RILIEVO'));
+    await tester.pumpAndSettle();
+
+    final tela = find.byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter is PittoreLavagna,
+    );
+    final area = tester.getRect(tela);
+    await tester.tap(find.byTooltip('Muro esterno'));
+    await tester.pumpAndSettle();
+    await tester.timedDragFrom(
+      area.topLeft + const Offset(30, 40),
+      const Offset(140, 0),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('DXF'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Per il DXF serve almeno una misura tra due punti.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('senza diagonali il DXF chiede se i muri sono in ortogonale', (
+    tester,
+  ) async {
+    final dati = DatiLavagna(
+      foglioLargo: 400,
+      foglioAlto: 400,
+      tratti: [
+        TrattoLavagna(
+          tipo: TipoTratto.muroEsterno,
+          punti: [
+            PuntoLavagna(x: 0.20, y: 0.20),
+            PuntoLavagna(x: 0.60, y: 0.20),
+          ],
+        ),
+      ],
+      punti: [
+        PuntoNumerato(numero: 1, x: 0.20, y: 0.20),
+        PuntoNumerato(numero: 2, x: 0.60, y: 0.20),
+      ],
+      misure: [
+        MisuraLavagna(punto: '1', altroPunto: '2', distanza: '4,20'),
+      ],
+    );
+    final archivio = ArchivioLavagne(
+      attiva: '1',
+      lavagne: [SchedaLavagna(id: '1', nome: 'Lavagna 1', dati: dati)],
+    );
+    SharedPreferences.setMockInitialValues({
+      'lavagne_rilievo': jsonEncode(archivio.toJson()),
+    });
+
+    await tester.pumpWidget(const AppCalcolatrice());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RILIEVO'));
+    await tester.pumpAndSettle();
+
+    final condividiVero = condividiDxf;
+    addTearDown(() => condividiDxf = condividiVero);
+    condividiDxf = (nome, contenuto) async {};
+
+    await tester.tap(find.byTooltip('DXF'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Muri in ortogonale'), findsOneWidget);
+    expect(
+      find.text(
+        'Non ci sono diagonali. Considero tutti i muri in ortogonale, cioè solo orizzontali e verticali?',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('No'));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('si possono disegnare muro esterno e muro interno', (tester) async {
     await tester.pumpWidget(const AppCalcolatrice());
     await tester.pumpAndSettle();
@@ -850,7 +1149,9 @@ void main() {
 
     expect(find.text('Punto'), findsOneWidget);
     expect(
-      find.text('Tocca per mettere un punto. Tocca un punto per cambiarlo.'),
+      find.text(
+        'Tocca per mettere un punto. Vicino a uno spigolo del muro o dell\'apertura si aggancia. Tocca il cerchio per cambiarlo. Tieni premuto e trascina per spostarlo.',
+      ),
       findsOneWidget,
     );
 
